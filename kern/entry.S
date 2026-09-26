@@ -26,6 +26,7 @@ entry:
 
 # Allocate boot stack forcing page alignment.
 .p2align PAGE_SHIFT
+# Вопрос 2: вот он стек
 .globl bootstack
 bootstack:
 .space KERN_STACK_SIZE

@@ -7,6 +7,7 @@
 #include <Library/UefiApplicationEntryPoint.h>
 #include <Library/DebugLib.h>
 #include "Bootloader.h"
+#include "Base.h"
 #include "Library/UefiBootServicesTableLib.h"
 #include "Protocol/LoadedImage.h"
 #include "Protocol/SimpleFileSystem.h"
@@ -157,12 +158,17 @@ InitGraphics (
   {
     CONST UINT32  MaxHorizontalResolution = 1920;
     UINT32        BestMode;
-
-    BestMode = SelectGraphicsMode (GraphicsOutput, MaxHorizontalResolution);
-    if (BestMode != GraphicsOutput->Mode->Mode) {
-      Status = GraphicsOutput->SetMode (GraphicsOutput, BestMode);
-      if (EFI_ERROR (Status)) {
-        DEBUG ((DEBUG_ERROR, "JOS: Cannot set graphics mode %u - %r\n", BestMode, Status));
+    
+    if (GraphicsOutput->Mode == NULL){
+      BestMode = 0;
+      GraphicsOutput->SetMode (GraphicsOutput, BestMode);
+    } else {
+      BestMode = SelectGraphicsMode (GraphicsOutput, MaxHorizontalResolution);
+      if (BestMode != GraphicsOutput->Mode->Mode) {
+        Status = GraphicsOutput->SetMode (GraphicsOutput, BestMode);
+        if (EFI_ERROR (Status)) {
+          DEBUG ((DEBUG_ERROR, "JOS: Cannot set graphics mode %u - %r\n", BestMode, Status));
+        }
       }
     }
   }
@@ -1049,7 +1055,7 @@ TranslateVirtualAddresses (
 
 /**
   Loader's "main" function. This bootloader's program entry
-  point is defined as UefiMain per UEFI application convention.
+  point is defined as UefiMain per UEFI application cnvention.
 
   @param[in] ImageHandle  Bootloader image handle.
   @param[in] SystemTable  UEFI System Table pointer.
@@ -1070,7 +1076,7 @@ UefiMain (
   UINTN              EntryPoint;
   VOID               *GateData;
 
-#if 0 ///< Uncomment to await debugging
+#if 1 ///< Uncomment to await debugging
   volatile BOOLEAN   Connected;
   DEBUG ((DEBUG_INFO, "JOS: Awaiting debugger connection\n"));
 
@@ -1118,7 +1124,7 @@ UefiMain (
 
   DEBUG ((
     DEBUG_INFO,
-    "JOS: CR0 - %Lx CR3 - %Lx\n",
+    "JOS: CR0 - %Lx CR3 - %Lx\n", // Вопрос 4: тут cr3 - это таблица, которая делает identity map в физическую память 
     (UINT64) AsmReadCr0 (),
     (UINT64) AsmReadCr3 ()
     ));

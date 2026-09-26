@@ -31,6 +31,6 @@ CallKernelThroughGate (
   ASSERT (LoaderParams != NULL);
   ASSERT (GateData == NULL);
 
-  KernelEntry = (KERNEL_ENTRY) EntryPoint;
+  KernelEntry = (KERNEL_ENTRY) EntryPoint; // Вопрос 1: здесь прокидываются параметры в регистре после выхода из uefi
   KernelEntry (LoaderParams, GateData);
 }

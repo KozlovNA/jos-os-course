@@ -66,12 +66,14 @@ _head64:
     jnz 1b
 
     # Update CR3 register
+    # Вопрос 4: здесь строится таблица и cr3 получает новое значение
     leaq pml4(%rip), %rax
     movq %rax, %cr3
 
     # Transition to high mem entry code and pass LoadParams address
     movabs $entry, %rax
     movq %r12, %rcx
+    # Вопрос  3: вот прыжок
     jmpq *%rax
 
 .data
