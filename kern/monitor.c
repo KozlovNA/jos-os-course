@@ -76,7 +76,12 @@ mon_backtrace(int argc, char **argv, struct Trapframe *tf) {
         uint64_t *p_rbp = (uint64_t*) rbp;
         cprintf("  rbp %016lx  rip %016lx\n", rbp, p_rbp[1]);
         rbp = p_rbp[0];
+        struct Ripdebuginfo info;
+        debuginfo_rip(p_rbp[1], &info);
+        cprintf("    %s:%d: %.*s+%ld\n", info.rip_file, info.rip_line, info.rip_fn_namelen, info.rip_fn_name, p_rbp[1] - info.rip_fn_addr);
     }
+
+
     return 0;
 }
 
