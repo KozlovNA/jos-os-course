@@ -99,6 +99,7 @@ ASM_PFX(CallKernelThroughGateAsm):
 
     ; 2. Switch to our GDT that supports 64-bit mode and update CS to LINEAR_CODE_SEL.
     ; LAB 2: Your code here:
+    ; край, брат, самое позднее, когда можно не делать прерывания
     lgdt [GDT_DESCRIPTOR]
     jmp LINEAR_CODE_SEL:AsmWithOurGdt
 

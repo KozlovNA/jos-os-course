@@ -11,12 +11,14 @@
 #include <kern/console.h>
 #include <kern/monitor.h>
 #include <kern/kdebug.h>
+#include <stdint.h>
 
 #define WHITESPACE "\t\r\n "
 #define MAXARGS    16
 
 /* Functions implementing monitor commands */
 int mon_help(int argc, char **argv, struct Trapframe *tf);
+int mon_example(int argc, char **argv, struct Trapframe *tf);
 int mon_kerninfo(int argc, char **argv, struct Trapframe *tf);
 int mon_backtrace(int argc, char **argv, struct Trapframe *tf);
 
@@ -29,6 +31,7 @@ struct Command {
 
 static struct Command commands[] = {
         {"help", "Display this list of commands", mon_help},
+        {"example", "Example function", mon_example},
         {"kerninfo", "Display information about the kernel", mon_kerninfo},
         {"backtrace", "Print stack backtrace", mon_backtrace},
 };
@@ -40,6 +43,13 @@ int
 mon_help(int argc, char **argv, struct Trapframe *tf) {
     for (size_t i = 0; i < NCOMMANDS; i++)
         cprintf("%s - %s\n", commands[i].name, commands[i].desc);
+    return 0;
+}
+
+int
+mon_example(int argc, char **argv, struct Trapframe *tf) {
+    cprintf("HELLO FROM EXAMPLE\n");
+    
     return 0;
 }
 
@@ -60,7 +70,13 @@ mon_kerninfo(int argc, char **argv, struct Trapframe *tf) {
 int
 mon_backtrace(int argc, char **argv, struct Trapframe *tf) {
     // LAB 2: Your code here
-
+    uint64_t rbp = read_rbp();
+    cprintf("Stack backtrace:\n");
+    while (rbp != 0) {
+        uint64_t *p_rbp = (uint64_t*) rbp;
+        cprintf("  rbp %016lx  rip %016lx\n", rbp, p_rbp[1]);
+        rbp = p_rbp[0];
+    }
     return 0;
 }
 
