@@ -70,6 +70,14 @@ sys_yield:
     jmp .
 
 # LAB 3: Your code here:
+.globl sys_exit
+.type  sys_exit, @function
+sys_exit:
+    # No need to save the context, just switch to the kernel stack
+    leaq bootstacktop(%rip), %rsp
+    xor %ebp, %ebp
+    call csys_exit
+    jmp .
 
 #endif
 

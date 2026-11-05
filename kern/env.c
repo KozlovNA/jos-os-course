@@ -89,6 +89,13 @@ env_init(void) {
     /* Set up envs array */
 
     // LAB 3: Your code here
+    env_free_list = NULL;
+    for (int i = NENV - 1; i >= 0; i--) {
+        envs[i].env_status = ENV_FREE;
+        envs[i].env_id = 0;
+        envs[i].env_link = env_free_list;
+        env_free_list = &envs[i];
+    }
 }
 
 /* Allocates and initializes a new environment.
@@ -145,7 +152,10 @@ env_alloc(struct Env **newenv_store, envid_t parent_id, enum EnvType type) {
     env->env_tf.tf_cs = GD_KT;
 
     // LAB 3: Your code here:
-    // static uintptr_t stack_top = 0x2000000;
+    /* Every environment gets its own stack of two pages */
+    static uintptr_t stack_top = 0x2000000;
+    env->env_tf.tf_rsp = stack_top;
+    stack_top -= 2 * PAGE_SIZE;
 #else
     env->env_tf.tf_ds = GD_UD | 3;
     env->env_tf.tf_es = GD_UD | 3;
@@ -172,6 +182,43 @@ bind_functions(struct Env *env, uint8_t *binary, size_t size, uintptr_t image_st
     // LAB 3: Your code here:
 
     /* NOTE: find_function from kdebug.c should be used */
+
+    struct Elf *elf = (struct Elf *)binary;
+    struct Secthdr *sh = (struct Secthdr *)(binary + elf->e_shoff);
+
+    if (elf->e_shentsize != sizeof(struct Secthdr) ||
+        elf->e_shoff > size ||
+        (size - elf->e_shoff) / sizeof(struct Secthdr) < elf->e_shnum)
+        return -E_INVALID_EXE;
+
+    for (size_t i = 0; i < elf->e_shnum; i++) {
+        if (sh[i].sh_type != ELF_SHT_SYMTAB) continue;
+
+        if (sh[i].sh_link >= elf->e_shnum) return -E_INVALID_EXE;
+        struct Secthdr *str = &sh[sh[i].sh_link];
+        if (sh[i].sh_offset > size || sh[i].sh_size > size - sh[i].sh_offset ||
+            str->sh_offset > size || str->sh_size > size - str->sh_offset)
+            return -E_INVALID_EXE;
+
+        struct Elf64_Sym *sym = (struct Elf64_Sym *)(binary + sh[i].sh_offset);
+        size_t nsyms = sh[i].sh_size / sizeof(struct Elf64_Sym);
+        const char *strtab = (const char *)(binary + str->sh_offset);
+
+        for (size_t j = 0; j < nsyms; j++) {
+            if (ELF64_ST_BIND(sym[j].st_info) != STB_GLOBAL ||
+                ELF64_ST_TYPE(sym[j].st_info) != STT_OBJECT)
+                continue;
+            if (sym[j].st_name >= str->sh_size) return -E_INVALID_EXE;
+
+            /* Bind only variables lying inside the loaded image */
+            if (sym[j].st_value < image_start ||
+                sym[j].st_value + sizeof(uintptr_t) > image_end)
+                continue;
+
+            uintptr_t addr = find_function(strtab + sym[j].st_name);
+            if (addr) *(uintptr_t *)sym[j].st_value = addr;
+        }
+    }
 
     return 0;
 }
@@ -219,8 +266,33 @@ bind_functions(struct Env *env, uint8_t *binary, size_t size, uintptr_t image_st
 static int
 load_icode(struct Env *env, uint8_t *binary, size_t size) {
     // LAB 3: Your code here
+    if (size < sizeof(struct Elf)) return -E_INVALID_EXE;
 
-    return 0;
+    struct Elf *elf = (struct Elf *)binary;
+    if (elf->e_magic != ELF_MAGIC || elf->e_phentsize != sizeof(struct Proghdr) ||
+        elf->e_phoff > size ||
+        (size - elf->e_phoff) / sizeof(struct Proghdr) < elf->e_phnum)
+        return -E_INVALID_EXE;
+
+    struct Proghdr *ph = (struct Proghdr *)(binary + elf->e_phoff);
+    uintptr_t image_start = UINTPTR_MAX, image_end = 0;
+
+    for (size_t i = 0; i < elf->e_phnum; i++) {
+        if (ph[i].p_type != ELF_PROG_LOAD) continue;
+        if (ph[i].p_filesz > ph[i].p_memsz || ph[i].p_offset > size ||
+            ph[i].p_filesz > size - ph[i].p_offset)
+            return -E_INVALID_EXE;
+
+        memcpy((void *)ph[i].p_va, binary + ph[i].p_offset, ph[i].p_filesz);
+        memset((void *)(ph[i].p_va + ph[i].p_filesz), 0, ph[i].p_memsz - ph[i].p_filesz);
+
+        image_start = MIN(image_start, ph[i].p_va);
+        image_end = MAX(image_end, ph[i].p_va + ph[i].p_memsz);
+    }
+
+    env->env_tf.tf_rip = elf->e_entry;
+
+    return bind_functions(env, binary, size, image_start, image_end);
 }
 
 /* Allocates a new env with env_alloc, loads the named elf
@@ -232,6 +304,13 @@ load_icode(struct Env *env, uint8_t *binary, size_t size) {
 void
 env_create(uint8_t *binary, size_t size, enum EnvType type) {
     // LAB 3: Your code here
+    struct Env *env;
+    int res = env_alloc(&env, 0, type);
+    if (res < 0) panic("env_alloc: %i", res);
+
+    env->binary = binary;
+    res = load_icode(env, binary, size);
+    if (res < 0) panic("load_icode: %i", res);
 }
 
 
@@ -260,6 +339,10 @@ env_destroy(struct Env *env) {
      * it traps to the kernel. */
 
     // LAB 3: Your code here
+    env_free(env);
+    /* curenv is kept pointing to the freed env so that env_run
+     * can report the state and sched_yield knows where to continue */
+    if (env == curenv) sched_yield();
 }
 
 #ifdef CONFIG_KSPACE
@@ -349,7 +432,13 @@ env_run(struct Env *env) {
     }
 
     // LAB 3: Your code here
+    if (curenv != env) {
+        if (curenv && curenv->env_status == ENV_RUNNING)
+            curenv->env_status = ENV_RUNNABLE;
+        curenv = env;
+        curenv->env_status = ENV_RUNNING;
+        curenv->env_runs++;
+    }
 
-    while (1)
-        ;
+    env_pop_tf(&curenv->env_tf);
 }

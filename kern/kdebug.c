@@ -95,6 +95,22 @@ find_function(const char *const fname) {
      * in assembly. */
 
     // LAB 3: Your code here:
+    struct Dwarf_Addrs addrs;
+    uintptr_t addr = 0;
+    load_kernel_dwarf_info(&addrs);
+
+    if (address_by_fname(&addrs, fname, &addr) == 0 && addr) return addr;
+
+    /* Functions written in assembly have no DWARF info, so look them
+     * up in the kernel symbol table */
+    const struct Elf64_Sym *sym = (const struct Elf64_Sym *)uefi_lp->SymbolTableStart;
+    const struct Elf64_Sym *end = (const struct Elf64_Sym *)uefi_lp->SymbolTableEnd;
+    const char *strtab = (const char *)uefi_lp->StringTableStart;
+    for (; sym < end; sym++) {
+        if (ELF64_ST_TYPE(sym->st_info) == STT_FUNC && sym->st_value &&
+            !strcmp(strtab + sym->st_name, fname))
+            return sym->st_value;
+    }
 
     return 0;
 }
