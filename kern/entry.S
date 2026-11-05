@@ -26,6 +26,8 @@ entry:
 
 .global save_trapframe_trap
 save_trapframe_trap:
+    # LAB 4: Your code here
+    cli
     popq save_trapframe_ret(%rip)
     popq saved_rip(%rip)
     popq saved_cs(%rip)
@@ -65,6 +67,8 @@ save_trapframe:
 .globl sys_yield
 .type  sys_yield, @function
 sys_yield:
+    # LAB 4: Your code here
+    cli
     call save_trapframe_syscall
     call csys_yield
     jmp .
@@ -73,6 +77,8 @@ sys_yield:
 .globl sys_exit
 .type  sys_exit, @function
 sys_exit:
+    # LAB 4: Your code here
+    cli
     # No need to save the context, just switch to the kernel stack
     leaq bootstacktop(%rip), %rsp
     xor %ebp, %ebp
