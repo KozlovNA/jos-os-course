@@ -99,6 +99,8 @@ trap_init(void) {
     extern void clock_thdlr(void);
     idt[IRQ_OFFSET + IRQ_CLOCK] = GATE(0, GD_KT, (uint64_t)&clock_thdlr, 0);
     // LAB 5: Your code here
+    extern void timer_thdlr(void); // Обработчик IRQ0 написан в trapentry.S.
+    idt[IRQ_OFFSET + IRQ_TIMER] = GATE(0, GD_KT, (uint64_t)&timer_thdlr, 0); // Записываем его адрес в IDT.
 
     /* Per-CPU setup */
     trap_init_percpu();

@@ -102,16 +102,34 @@ mon_backtrace(int argc, char **argv, struct Trapframe *tf) {
 
 int
 mon_start(int argc, char **argv, struct Trapframe *tf) {
+    if (argc != 2) { // Команде нужен ровно один аргумент: имя таймера.
+        cprintf("Usage: timer_start <pit|hpet0|hpet1|pm>\n");
+        return 0;
+    }
+
+    timer_start(argv[1]); // Запускаем секундомер с выбранным источником частоты.
     return 0;
 }
 
 int
 mon_stop(int argc, char **argv, struct Trapframe *tf) {
+    if (argc != 1) { // У остановки секундомера нет аргументов.
+        cprintf("Usage: timer_stop\n");
+        return 0;
+    }
+
+    timer_stop(); // Печатаем прошедшие секунды или Timer Error.
     return 0;
 }
 
 int
 mon_frequency(int argc, char **argv, struct Trapframe *tf) {
+    if (argc != 2) { // Для измерения частоты нужно имя таймера.
+        cprintf("Usage: timer_freq <pit|hpet0|hpet1|pm>\n");
+        return 0;
+    }
+
+    timer_cpu_frequency(argv[1]); // Печатаем частоту TSC в герцах.
     return 0;
 }
 

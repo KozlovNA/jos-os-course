@@ -82,11 +82,14 @@ typedef struct {
 } HPET;
 
 #define HPET_LEG_RT_CAP         (1 << 15)
+#define HPET_COUNT_SIZE_CAP     (1 << 13) // 1: общий счётчик 64-битный, 0: 32-битный.
 #define HPET_LEG_RT_CNF         (1 << 1)
 #define HPET_ENABLE_CNF         (1 << 0)
 #define HPET_TN_TYPE_CNF        (1 << 3)
 #define HPET_TN_INT_ENB_CNF     (1 << 2)
+#define HPET_TN_INT_TYPE_CNF    (1 << 1)  // 0: прерывание по фронту, 1: по уровню.
 #define HPET_TN_VAL_SET_CNF     (1 << 6)
+#define HPET_TN_FSB_EN_CNF      (1 << 14) // 1: прямая доставка по FSB вместо PIC.
 #define HPET_TN_SIZE_CAP        (1 << 5)
 #define HPET_TN_PER_INT_CAP     (1 << 4)
 #define HPET_TN_TIM_CONF_OFFSET 0

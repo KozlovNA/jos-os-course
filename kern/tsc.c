@@ -198,18 +198,67 @@ static int timer_id = -1;
 static uint64_t timer = 0;
 static uint64_t freq = 0;
 
+static int
+find_timer_id(const char *name) {
+    if (name == NULL) // Без имени выбрать источник частоты нельзя.
+        return -1;
+
+    for (int i = 0; i < MAX_TIMERS; i++) { // Просматриваем зарегистрированные таймеры.
+        if (timertab[i].timer_name != NULL &&
+            timertab[i].get_cpu_freq != NULL &&
+            strcmp(timertab[i].timer_name, name) == 0)
+            return i; // Нашли таймер, который умеет измерять частоту TSC.
+    }
+
+    return -1; // Имя неизвестно или у таймера нет get_cpu_freq.
+}
+
 void
 timer_start(const char *name) {
-    (void)timer_started;
-    (void)timer_id;
-    (void)timer;
-    (void)freq;
+    int id = find_timer_id(name); // Выбираем источник для измерения частоты TSC.
+    if (id < 0) { // Неизвестный или неподходящий таймер.
+        print_timer_error();
+        return;
+    }
+
+    uint64_t measured_freq = timertab[id].get_cpu_freq(); // Получаем такты TSC в секунду.
+    if (measured_freq == 0) { // Делить на нулевую частоту при остановке нельзя.
+        print_timer_error();
+        return;
+    }
+
+    freq = measured_freq; // Сохраняем частоту для перевода тактов в секунды.
+    timer_id = id; // Запоминаем выбранный таймер.
+    timer = read_tsc(); // Начинаем отсчёт после измерения частоты.
+    timer_started = true; // Теперь timer_stop может вывести результат.
 }
 
 void
 timer_stop(void) {
+    if (!timer_started || timer_id < 0 || freq == 0) { // Секундомер не запускали.
+        print_timer_error();
+        return;
+    }
+
+    uint64_t elapsed_ticks = read_tsc() - timer; // Сколько тактов TSC прошло с запуска.
+    timer_started = false; // Повторная остановка без запуска должна дать ошибку.
+    timer_id = -1; // Больше нет выбранного для секундомера таймера.
+    print_time((unsigned)(elapsed_ticks / freq)); // Переводим такты в целые секунды.
 }
 
 void
 timer_cpu_frequency(const char *name) {
+    int id = find_timer_id(name); // Ищем таймер с функцией измерения частоты.
+    if (id < 0) { // Для неизвестного имени частоту получить нельзя.
+        print_timer_error();
+        return;
+    }
+
+    uint64_t measured_freq = timertab[id].get_cpu_freq(); // Частота TSC в герцах.
+    if (measured_freq == 0) { // Таймер не смог измерить частоту.
+        print_timer_error();
+        return;
+    }
+
+    cprintf("%llu\n", (unsigned long long)measured_freq); // Печатаем частоту в герцах.
 }

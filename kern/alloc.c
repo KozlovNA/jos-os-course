@@ -1,4 +1,6 @@
 #include <inc/types.h>
+#include <inc/mmu.h>
+#include <inc/x86.h>
 #include <kern/alloc.h>
 #include <inc/assert.h>
 #include <kern/spinlock.h>
@@ -12,15 +14,37 @@ static Header base = {.next = (Header *)space, .prev = (Header *)space};
 /* start of free list */
 static Header *freep = NULL;
 
+/* One lock protects freep and all links in the free list. */
+static struct spinlock alloc_lock = {
+    .locked = 0,
+#if trace_spinlock
+    .name = "alloc_lock",
+#endif
+};
+
+static uint64_t
+alloc_lock_irqsave(void) {
+    uint64_t flags = read_rflags(); // Запоминаем, были ли разрешены прерывания.
+    asm volatile("cli" ::: "memory"); // Не даём таймеру вытеснить держателя блокировки.
+    spin_lock(&alloc_lock); // Защищаем общий список от конкурентного доступа.
+    return flags;
+}
+
+static void
+alloc_unlock_irqrestore(uint64_t flags) {
+    spin_unlock(&alloc_lock); // Завершили работу с общим списком.
+    if (flags & FL_IF) // Восстанавливаем исходное состояние прерываний.
+        asm volatile("sti" ::: "memory");
+}
+
 static void
 check_list(void) {
-    asm volatile("cli");
+    /* Вызывающие функции уже держат alloc_lock при отключённых прерываниях. */
     Header *prevp = freep, *p = prevp->next;
     for (; p != freep; p = p->next) {
         if (prevp != p->prev) panic("Corrupted list.\n");
         prevp = p;
     }
-    asm volatile("sti");
 }
 
 /* malloc: general-purpose storage allocator */
@@ -29,6 +53,7 @@ test_alloc(uint8_t nbytes) {
 
     /* Make allocator thread-safe with the help of spin_lock/spin_unlock. */
     // LAB 5: Your code here:
+    uint64_t flags = alloc_lock_irqsave(); // Захватываем список до чтения freep.
 
     size_t nunits = (nbytes + sizeof(Header) - 1) / sizeof(Header) + 1;
 
@@ -58,11 +83,14 @@ test_alloc(uint8_t nbytes) {
                 p += p->size;
                 p->size = nunits;
             }
-            return (void *)(p + 1);
+            void *result = p + 1; // Данные начинаются сразу после заголовка блока.
+            alloc_unlock_irqrestore(flags); // Выходим из критического участка.
+            return result;
         }
 
         /* wrapped around free list */
         if (p == freep) {
+            alloc_unlock_irqrestore(flags); // Место не нашлось: тоже снимаем блокировку.
             return NULL;
         }
     }
@@ -77,6 +105,7 @@ test_free(void *ap) {
 
     /* Make allocator thread-safe with the help of spin_lock/spin_unlock. */
     // LAB 5: Your code here
+    uint64_t flags = alloc_lock_irqsave(); // Защищаем поиск, вставку и объединение блоков.
 
     /* freed block at start or end of arena */
     Header *p = freep;
@@ -104,4 +133,5 @@ test_free(void *ap) {
     freep = p;
 
     check_list();
+    alloc_unlock_irqrestore(flags); // Список снова доступен другим процессам.
 }
