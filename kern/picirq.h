@@ -71,6 +71,7 @@ void pic_init(void);
 void pic_send_eoi(uint8_t irq);
 void pic_irq_mask(uint8_t mask);
 void pic_irq_unmask(uint8_t mask);
+bool pic_wait_irq(uint8_t irq, volatile bool *done, uint64_t timeout_ticks);
 
 #endif /* !__ASSEMBLER__ */
 

@@ -2,6 +2,7 @@
 
 #include <inc/assert.h>
 #include <inc/trap.h>
+#include <inc/mmu.h>
 
 #include <kern/picirq.h>
 
@@ -96,4 +97,29 @@ void
 pic_send_eoi(uint8_t irq) {
     if (irq > 7) outb(IO_PIC2_CMND, PIC_EOI);
     outb(IO_PIC1_CMND, PIC_EOI);
+}
+
+/* Lab 6 runs on one CPU. At boot and in the monitor there may be no
+ * curenv to receive a scheduler tick. Admit just the requested IRQ in
+ * that case, then restore the exact mask and IF that the caller had. */
+bool
+pic_wait_irq(uint8_t irq, volatile bool *done, uint64_t timeout_ticks) {
+    assert(irq < MAX_IRQS);
+    bool enable = !(read_rflags() & FL_IF);
+    if (enable) {
+        uint16_t allowed = (uint16_t)(1U << irq);
+        if (irq >= 8) allowed |= 1U << IRQ_SLAVE;
+        set_irq_mask((uint16_t)~allowed);
+        asm volatile("sti" ::: "memory");
+    }
+
+    uint64_t start = read_tsc();
+    while (!*done && read_tsc() - start < timeout_ticks)
+        asm volatile("pause" ::: "memory");
+
+    if (enable) {
+        asm volatile("cli" ::: "memory");
+        set_irq_mask(irq_mask_8259A);
+    }
+    return *done;
 }

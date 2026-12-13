@@ -145,6 +145,7 @@ i386_init(void) {
     init_memory();
 
     pic_init();
+    trap_init();
     timers_init();
 
     /* Framebuffer init should be done after memory init */
