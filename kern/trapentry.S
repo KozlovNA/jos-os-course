@@ -28,3 +28,14 @@ timer_thdlr:
     jmp .
 
 #endif
+
+/* The boot stack may itself be interrupted during NVMe initialization. Preserve
+ * the hardware frame in place and return without entering the scheduler. */
+.globl nvme_thdlr
+.type nvme_thdlr, @function
+nvme_thdlr:
+    cld
+    PUSHA
+    call nvme_interrupt
+    POPA
+    iretq

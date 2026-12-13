@@ -16,5 +16,6 @@ struct BlockDevice {
 
 /* NULL when no data disk was attached. Never the boot volume. */
 extern const struct BlockDevice *storage_device;
+void storage_init(void);
 
 #endif

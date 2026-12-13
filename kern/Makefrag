@@ -14,6 +14,9 @@ KERN_LDFLAGS := $(LDFLAGS) -T kern/kernel.ld -nostdlib
 KERN_SRCFILES := kern/bootstrap.S \
 			kern/entry.S \
 			kern/init.c \
+			kern/nvme.c \
+			kern/nvme_x86.c \
+			kern/nvme_q35.c \
 			kern/console.c \
 			kern/dwarf.c \
 			kern/dwarf_lines.c \

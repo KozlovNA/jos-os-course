@@ -6,6 +6,7 @@
 #include <inc/uefi.h>
 #include <inc/memlayout.h>
 
+#include <kern/block.h>
 #include <kern/monitor.h>
 #include <kern/tsc.h>
 #include <kern/console.h>
@@ -154,6 +155,8 @@ i386_init(void) {
 
     /* User environment initialization functions */
     env_init();
+
+    storage_init();
 
     /* Choose the timer used for scheduling: hpet or pit */
     timers_schedule("hpet0");
