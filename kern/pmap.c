@@ -82,7 +82,12 @@ list_init(struct List *list) {
  */
 inline static void __attribute__((always_inline))
 list_append(struct List *list, struct List *new) {
-    // LAB 6: Your code here
+    struct List *next = list->next;
+
+    new->prev = list;
+    new->next = next;
+    next->prev = new;
+    list->next = new;
 }
 
 /*
@@ -91,7 +96,9 @@ list_append(struct List *list, struct List *new) {
  */
 inline static struct List *__attribute__((always_inline))
 list_del(struct List *list) {
-    // LAB 6: Your code here
+    list->prev->next = list->next;
+    list->next->prev = list->prev;
+    list_init(list);
 
     return list;
 }
@@ -171,10 +178,20 @@ static struct Page *
 alloc_child(struct Page *parent, bool right) {
     assert_physical(parent);
     assert(parent);
+    assert(parent->class > 0);
+    assert(right ? !parent->right : !parent->left);
 
-    // LAB 6: Your code here
+    // LAB 6: Each child describes one half of its parent's physical region.
+    struct Page *new = alloc_descriptor(parent->state);
+    new->parent = parent;
+    new->class = parent->class - 1;
+    new->addr = parent->addr + (right ? (1ULL << new->class) : 0);
+    new->refc = parent->refc != 0;
 
-    struct Page *new = NULL;
+    if (right)
+        parent->right = new;
+    else
+        parent->left = new;
 
     return new;
 }
@@ -303,17 +320,36 @@ page_unref(struct Page *page) {
 
 static void
 attach_region(uintptr_t start, uintptr_t end, enum PageState type) {
+    assert(start <= end);
+    if (start == end) return;
+
     if (trace_memory_more)
         cprintf("Attaching memory region [%08lX, %08lX] with type %d\n", start, end - 1, type);
-    int class = 0, res = 0;
-
-    (void)class;
-    (void)res;
 
     start = ROUNDDOWN(start, CLASS_SIZE(0));
     end = ROUNDUP(end, CLASS_SIZE(0));
+    assert(start < end);
 
-    // LAB 6: Your code here
+    // LAB 6: Cover the region with the largest aligned blocks that fit.
+    while (start < end) {
+        int class = 0;
+        while (class + 1 < MAX_CLASS &&
+               !(start & CLASS_MASK(class + 1)) &&
+               CLASS_SIZE(class + 1) <= end - start)
+            class++;
+
+        // Keep earlier reservations when a larger allocatable range overlaps them.
+        if (type == ALLOCATABLE_NODE) {
+            while (class > 0) {
+                struct Page *existing = page_lookup(NULL, start, class, PARTIAL_NODE, 0);
+                if (!existing || (!existing->left && !existing->right)) break;
+                class--;
+            }
+        }
+
+        page_lookup(NULL, start, class, type, 1);
+        start += CLASS_SIZE(class);
+    }
 }
 
 /*
@@ -423,7 +459,32 @@ dump_virtual_tree(struct Page *node, int class) {
 
 void
 dump_memory_lists(void) {
-    // LAB 6: Your code here
+    // LAB 6: Show every free physical region in its allocation class.
+    size_t total = 0;
+
+    cprintf("Free physical memory by class:\n");
+    for (int class = 0; class < MAX_CLASS; class++) {
+        struct List *head = &free_classes[class];
+        if (list_empty(head)) continue;
+
+        size_t count = 0;
+        for (struct List *item = head->next; item != head; item = item->next)
+            count++;
+
+        size_t block_size = CLASS_SIZE(class);
+        cprintf("  class %d: %zu blocks of %zu bytes\n", class, count, block_size);
+        for (struct List *item = head->next; item != head; item = item->next) {
+            struct Page *page = (struct Page *)item;
+            assert(page->state == ALLOCATABLE_NODE);
+            assert(page->class == class);
+            assert(PAGE_IS_FREE(page));
+
+            uintptr_t start = page2pa(page);
+            cprintf("    [%p, %p)\n", (void *)start, (void *)(start + block_size));
+        }
+        total += count * block_size;
+    }
+    cprintf("Total free physical memory: %zu bytes\n", total);
 }
 
 
@@ -521,12 +582,14 @@ detect_memory(void) {
     /* Attach reserved regions */
 
     /* Attach first page as reserved memory */
-    // LAB 6: Your code here
+    // LAB 6: Keep the null page out of the physical allocator.
+    attach_region(0, PAGE_SIZE, RESERVED_NODE);
 
     /* Attach kernel and old IO memory
      * (from IOPHYSMEM to the physical address of end label. end points the the
      *  end of kernel executable image.)*/
-    // LAB 6: Your code here
+    // LAB 6: The kernel image and the legacy IO hole must remain reserved.
+    attach_region(IOPHYSMEM, PADDR(end), RESERVED_NODE);
 
     /* Detect memory via ether UEFI or CMOS */
     if (uefi_lp && uefi_lp->MemoryMap) {
@@ -553,8 +616,10 @@ detect_memory(void) {
 
             /* Attach memory described by memory map entry described by start
              * of type type*/
-            // LAB 6: Your code here
-            (void)type;
+            // LAB 6: Add this physical interval with its UEFI memory type.
+            attach_region(start->PhysicalStart,
+                          start->PhysicalStart + start->NumberOfPages * EFI_PAGE_SIZE,
+                          type);
 
             start = (void *)((uint8_t *)start + uefi_lp->MemoryMapDescriptorSize);
         }

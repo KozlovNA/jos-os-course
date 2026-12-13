@@ -48,7 +48,7 @@ static struct Command commands[] = {
         {"timer_start", "Start timer", mon_start},
         {"timer_stop", "Stop timer", mon_stop},
         {"timer_freq", "Get timer frequency", mon_frequency},
-        {"memory", "Display allocated memory pages", mon_memory},
+        {"memory", "Display free physical memory by class", mon_memory},
 };
 #define NCOMMANDS (sizeof(commands) / sizeof(commands[0]))
 
@@ -136,10 +136,16 @@ mon_frequency(int argc, char **argv, struct Trapframe *tf) {
     return 0;
 }
 
-// LAB 6: Your code here
 /* Implement memory (mon_memory) commands. */
 int
 mon_memory(int argc, char **argv, struct Trapframe *tf) {
+    // LAB 6: Inspect the physical allocator's free lists.
+    if (argc != 1) {
+        cprintf("Usage: memory\n");
+        return 0;
+    }
+
+    dump_memory_lists();
     return 0;
 }
 
