@@ -121,28 +121,28 @@ memset(void *v, int c, size_t n) {
     ssize_t ni = n;
 
     if (__builtin_expect((ni -= ((8 - ((uintptr_t)v & 7))) & 7) < 0, 0)) {
-        while (n-- > 0) *ptr++ = c;
+        while (n-- > 0) *ptr++ = (uint8_t)c;
         return v;
     }
 
     uint64_t k = 0x101010101010101ULL * (c & 0xFFU);
 
     if (__builtin_expect((uintptr_t)ptr & 7, 0)) {
-        if ((uintptr_t)ptr & 1) *ptr = k, ptr += 1;
-        if ((uintptr_t)ptr & 2) *(uint16_t *)ptr = k, ptr += 2;
-        if ((uintptr_t)ptr & 4) *(uint32_t *)ptr = k, ptr += 4;
+        if ((uintptr_t)ptr & 1) *ptr = (uint8_t)k, ptr += 1;
+        if ((uintptr_t)ptr & 2) *(uint16_t *)ptr = (uint16_t)k, ptr += 2;
+        if ((uintptr_t)ptr & 4) *(uint32_t *)ptr = (uint32_t)k, ptr += 4;
     }
 
     if (__builtin_expect(ni >> 3, 1)) {
-        asm volatile("cld; rep stosq\n" ::"D"(ptr), "a"(k), "c"(ni >> 3)
-                     : "cc", "memory");
+        size_t words = (size_t)ni >> 3;
+        asm volatile("cld; rep stosq" : "+D"(ptr), "+c"(words) : "a"(k) : "cc", "memory");
         ni &= 7;
     }
 
     if (__builtin_expect(ni, 0)) {
-        if (ni & 4) *(uint32_t *)ptr = k, ptr += 4;
-        if (ni & 2) *(uint16_t *)ptr = k, ptr += 2;
-        if (ni & 1) *ptr = k;
+        if (ni & 4) *(uint32_t *)ptr = (uint32_t)k, ptr += 4;
+        if (ni & 2) *(uint16_t *)ptr = (uint16_t)k, ptr += 2;
+        if (ni & 1) *ptr = (uint8_t)k;
     }
 
     return v;
