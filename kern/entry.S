@@ -47,6 +47,7 @@ save_trapframe_syscall:
     # fallthrough
 
 save_trapframe:
+    # ставим IF в сохранённом rflags
     orl $FL_IF, saved_rflags(%rip)
 
     # We already pushed ss,rsp,rflags,cs,rip

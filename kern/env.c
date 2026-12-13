@@ -390,8 +390,8 @@ env_pop_tf(struct Trapframe *tf) {
             "movq 112(%%rsp), %%rax\n"
             "movw 120(%%rsp), %%es\n"
             "movw 128(%%rsp), %%ds\n"
-            "addq $152,%%rsp\n" /* skip tf_trapno and tf_errcode */
-            "iretq" ::"g"(tf)
+            "addq $152,%%rsp\n" /* skip tf_trapno and tf_errcode */ // вершина стека на сохранненный RIP
+            "iretq" ::"g"(tf) // возврат из обработчика прерываний: берет RIP, CS, RFLAGS, RSP, SS; и начинает выолнять выбранный планировщиком процесс с его сохраненного места
             : "memory");
 
     /* Mostly to placate the compiler */

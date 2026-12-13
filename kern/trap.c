@@ -205,7 +205,7 @@ print_regs(struct PushRegs *regs) {
 }
 
 static void
-trap_dispatch(struct Trapframe *tf) {
+trap_dispatch(struct Trapframe *tf) { // вызов обработчика выбраноого таймера
     switch (tf->tf_trapno) {
     case IRQ_OFFSET + IRQ_SPURIOUS:
         /* Handle spurious interrupts
