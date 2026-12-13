@@ -64,7 +64,7 @@ OBJCOPY	:= llvm/gnu-objcopy
 OBJDUMP	:= $(CLANGPREFIX)llvm-objdump
 NM	:= $(CLANGPREFIX)llvm-nm
 
-EXTRA_CFLAGS += -Wno-self-assign -Wno-format-nonliteral -Wno-address-of-packed-member \
+EXTRA_CFLAGS += -fno-pic -Wno-self-assign -Wno-format-nonliteral -Wno-address-of-packed-member \
                 -Wno-frame-address -Wno-unknown-warning-option
 
 

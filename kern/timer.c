@@ -79,7 +79,7 @@ acpi_checksum_valid(const void *table, size_t length) {
     const uint8_t *bytes = table;
     uint8_t checksum = 0;
     for (size_t i = 0; i < length; i++)
-        checksum += bytes[i];
+        checksum = (uint8_t)(checksum + bytes[i]); /* ACPI sums modulo 256. */
     return checksum == 0;
 }
 
