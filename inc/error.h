@@ -17,6 +17,9 @@ enum {
     E_INVALID_EXE = 8, /* Invalid executable */
     E_NO_SYS = 9,      /* Unimplemented syscall */
     E_NO_ENT = 10,     /* Not found */
+    E_IO = 11,         /* Device error or incomplete transfer */
+    E_TIMEOUT = 12,    /* Device did not respond in time */
+    E_BUSY = 13,       /* Device already in use */
     MAXERROR
 };
 
