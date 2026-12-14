@@ -8,6 +8,7 @@
 #include <inc/env.h>
 #include <inc/x86.h>
 
+#include <kern/nvme.h>
 #include <kern/console.h>
 #include <kern/monitor.h>
 #include <kern/kclock.h>
@@ -32,6 +33,46 @@ int mon_stop(int argc, char **argv, struct Trapframe *tf);
 int mon_frequency(int argc, char **argv, struct Trapframe *tf);
 int mon_memory(int argc, char **argv, struct Trapframe *tf);
 
+/* Read-only disk inspection. Parse decimal LBAs without signed overflow. */
+static int
+mon_nvme(int argc, char **argv, struct Trapframe *tf) {
+    if (argc == 1) {
+        nvme_dump();
+        return 0;
+    }
+    if (!storage_device) {
+        cprintf("No data disk attached\n");
+        return 0;
+    }
+    uint64_t lba = 0;
+    if (argc != 2 || !*argv[1]) goto usage;
+    for (const char *s = argv[1]; *s; s++) {
+        if (*s < '0' || *s > '9') goto usage;
+        unsigned digit = (unsigned)(*s - '0');
+        if (lba > (UINT64_MAX - digit) / 10) goto usage;
+        lba = lba * 10 + digit;
+    }
+
+    static uint8_t sector[4096];
+    if (storage_device->sector_size > sizeof(sector)) {
+        cprintf("Sector exceeds monitor buffer\n");
+        return 0;
+    }
+    int rc = storage_device->read(lba, 1, sector);
+    if (rc < 0) {
+        cprintf("Read LBA %lu failed (%i)\n", lba, rc);
+        return 0;
+    }
+    cprintf("LBA %lu, first 64 bytes\n", lba);
+    for (unsigned i = 0; i < 64; i++)
+        cprintf("%02x%c", sector[i], (i % 16 == 15) ? '\n' : ' ');
+    return 0;
+
+usage:
+    cprintf("Usage: nvme [decimal LBA]\n");
+    return 0;
+}
+
 struct Command {
     const char *name;
     const char *desc;
@@ -48,6 +89,7 @@ static struct Command commands[] = {
         {"timer_start", "Start timer", mon_start},
         {"timer_stop", "Stop timer", mon_stop},
         {"timer_freq", "Get timer frequency", mon_frequency},
+        {"nvme", "Show controller status or read a sector with nvme <LBA>", mon_nvme},
         {"memory", "Display free physical memory by class", mon_memory},
 };
 #define NCOMMANDS (sizeof(commands) / sizeof(commands[0]))

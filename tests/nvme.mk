@@ -1,0 +1,26 @@
+# The EFI boot drive stays on ide.0. NVMe is a separate PCI function.
+NVME_SCRATCH := $(OBJDIR)/nvme.raw
+NVME_MONITOR_IMAGE := $(or $(NVME_IMAGE),$(NVME_SCRATCH))
+$(NVME_SCRATCH):
+	@mkdir -p $(@D)
+	truncate -s 16M $@
+
+ifeq ($(NVME_MONITOR),1)
+INIT_CFLAGS += -DNVME_MONITOR
+endif
+
+# Regular JOS boots may opt in to a raw data image. The test runner always
+# supplies its own temporary image, even if NVME_IMAGE is set by the user.
+ifneq ($(NVME_TEST),1)
+ifneq ($(NVME_IMAGE),)
+QEMUOPTS += -drive if=none,format=raw,id=josdata,file="$(NVME_IMAGE)" \
+            -device nvme,addr=04.0,serial=JOS0001,drive=josdata
+endif
+endif
+
+.PHONY: qemu-nvme qemu-nvme-gdb gdb-nvme
+qemu-nvme qemu-nvme-gdb: $(NVME_MONITOR_IMAGE)
+	$(MAKE) NVME_MONITOR=1 NVME_IMAGE="$(NVME_MONITOR_IMAGE)" D=1 $(subst qemu-nvme,qemu-nox,$@)
+
+gdb-nvme:
+	gdb -nx $(OBJDIR)/kern/kernel -x .gdbinit -ex 'thbreak nvme_attach' -ex continue -ex next

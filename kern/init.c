@@ -157,6 +157,9 @@ i386_init(void) {
     env_init();
 
     storage_init();
+#ifdef NVME_MONITOR
+    monitor(NULL);
+#endif
 
     /* Choose the timer used for scheduling: hpet or pit */
     timers_schedule("hpet0");

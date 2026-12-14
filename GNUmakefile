@@ -236,6 +236,7 @@ QEMUOPTS += -m 512M -M q35 -cpu Nehalem -d int,cpu_reset,mmu,pcall -no-reboot
 QEMUOPTS += $(shell if $(QEMU) -display none -help | grep -q '^-D '; then echo '-D qemu.log'; fi)
 IMAGES = $(OVMF_FIRMWARE) $(JOS_LOADER) $(OBJDIR)/kern/kernel $(JOS_ESP)/EFI/BOOT/kernel $(JOS_ESP)/EFI/BOOT/$(JOS_BOOTER)
 QEMUOPTS += -bios $(OVMF_FIRMWARE)
+include tests/nvme.mk
 # QEMUOPTS += -debugcon file:$(UEFIDIR)/debug.log -global isa-debugcon.iobase=0x402
 
 define POST_CHECKOUT
@@ -265,8 +266,8 @@ export PRE_COMMIT
 	@echo "$$PRE_COMMIT" > $@
 	@chmod +x $@
 
-.gdbinit: .gdbinit.tmpl
-	sed "s/localhost:1234/localhost:$(GDBPORT)/" < $^ > $@
+.gdbinit: .gdbinit.tmpl FORCE
+	sed "s/localhost:1234/localhost:$(GDBPORT)/" < $< > $@
 
 $(OVMF_FIRMWARE):
 	LoaderPkg/build_ovmf.sh
