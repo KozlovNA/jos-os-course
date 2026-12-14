@@ -35,3 +35,9 @@ test-nvme-gdb:
 nvme-run-tests: $(IMAGES) pre-qemu
 	python3 tests/nvme_qemu.py $(QEMU) -display none $(QEMUOPTS) \
 	    -device isa-debug-exit,iobase=0xf4,iosize=4 $(if $(NVME_DEBUG),-S)
+
+LLVM_CONFIG ?= llvm-config-18
+.PHONY: test-nvme-kasan
+test-nvme-kasan:
+	$(MAKE) JOSLLVM=1 CLANGPREFIX="$$($(LLVM_CONFIG) --bindir)/" LD=ld \
+	    KUBSAN=1 NVME_KASAN=1 NVME_TEST=1 nvme-run-tests

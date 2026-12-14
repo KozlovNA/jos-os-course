@@ -156,6 +156,10 @@ i386_init(void) {
     /* User environment initialization functions */
     env_init();
 
+#ifdef NVME_KASAN_OFFSET
+    extern void nvme_kasan_init(void);
+    nvme_kasan_init();
+#endif
     storage_init();
 #ifdef NVME_TEST
     extern void nvme_test(void);
