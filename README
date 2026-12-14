@@ -1,5 +1,5 @@
-The itask branch adds a separate NVMe data disk to lab 6.
-See docs/itask.md for the design, integration points and GDB workflow.
+The kozlov/driver branch adds a separate NVMe data disk to lab 6.
+See docs/itask.md for setup, driver design and tests.
 Run "make qemu-nvme" for the monitor or "make test-nvme" for QEMU tests.
 
 This branch contains vastly improved kernel memory
