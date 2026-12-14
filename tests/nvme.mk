@@ -41,3 +41,13 @@ LLVM_CONFIG ?= llvm-config-18
 test-nvme-kasan:
 	$(MAKE) JOSLLVM=1 CLANGPREFIX="$$($(LLVM_CONFIG) --bindir)/" LD=ld \
 	    KUBSAN=1 NVME_KASAN=1 NVME_TEST=1 nvme-run-tests
+
+.PHONY: test-nvme-san
+test-nvme-san:
+	@mkdir -p $(OBJDIR)/tests
+	$(NCC) -std=gnu11 -g -O1 -Wall -Werror -fno-omit-frame-pointer -no-pie \
+	    -fsanitize=address,undefined -fno-sanitize-recover=all -DJOS_KERNEL -I. \
+	    kern/nvme.c tests/nvme_host.c -o $(OBJDIR)/tests/nvme_host
+	@set -e; for scenario in read metadata not-ready timeout error cid; do \
+	    $(OBJDIR)/tests/nvme_host $$scenario; echo "NVMe $$scenario passed"; \
+	done
