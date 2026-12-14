@@ -157,7 +157,10 @@ i386_init(void) {
     env_init();
 
     storage_init();
-#ifdef NVME_MONITOR
+#ifdef NVME_TEST
+    extern void nvme_test(void);
+    nvme_test();
+#elif defined(NVME_MONITOR)
     monitor(NULL);
 #endif
 

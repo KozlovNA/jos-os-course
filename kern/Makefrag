@@ -44,6 +44,11 @@ ifeq ($(CONFIG_KSPACE),y)
 KERN_SRCFILES += kern/alloc.c
 endif
 
+ifeq ($(NVME_TEST),1)
+KERN_SRCFILES += kern/nvme_test.c
+INIT_CFLAGS += -DNVME_TEST
+endif
+
 # Only build files if they exist.
 KERN_SRCFILES := $(wildcard $(KERN_SRCFILES))
 

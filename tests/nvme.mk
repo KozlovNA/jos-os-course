@@ -24,3 +24,14 @@ qemu-nvme qemu-nvme-gdb: $(NVME_MONITOR_IMAGE)
 
 gdb-nvme:
 	gdb -nx $(OBJDIR)/kern/kernel -x .gdbinit -ex 'thbreak nvme_attach' -ex continue -ex next
+
+.PHONY: test-nvme test-nvme-gdb nvme-run-tests
+test-nvme:
+	$(MAKE) NVME_TEST=1 nvme-run-tests
+
+test-nvme-gdb:
+	$(MAKE) NVME_TEST=1 NVME_DEBUG=1 D=1 nvme-run-tests
+
+nvme-run-tests: $(IMAGES) pre-qemu
+	python3 tests/nvme_qemu.py $(QEMU) -display none $(QEMUOPTS) \
+	    -device isa-debug-exit,iobase=0xf4,iosize=4 $(if $(NVME_DEBUG),-S)
