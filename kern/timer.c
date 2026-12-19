@@ -70,7 +70,7 @@ void
 acpi_enable(void) {
     FADT *fadt = get_fadt();
     outb(fadt->SMI_CommandPort, fadt->AcpiEnable);
-    while ((inw(fadt->PM1aControlBlock) & 1) == 0) /* nothing */
+    while ((inw(fadt->PM1aControlBlock) & 1) == 0) /* nothing */ // уюеждаемс, что переключение на acpi произошло, читая какой то там бит какого то регистра
         ;
 }
 
@@ -301,28 +301,28 @@ hpet_enable_interrupts_tim0(void) {
     // https://www.intel.com/content/dam/www/public/us/en/documents/technical-specifications/software-developers-hpet-spec-1-0a.pdf#page=21
     // LegacyReplacement routing, section 2.4.2.1:
     // https://www.intel.com/content/dam/www/public/us/en/documents/technical-specifications/software-developers-hpet-spec-1-0a.pdf#page=24
-    if (hpetReg == NULL) // Проверяем, что hpet_init() отобразила регистры HPET.
+    if (hpetReg == NULL)                  // Проверяем, что hpet_init() отобразила регистры HPET.
         panic("HPET is not initialized"); // Без адреса регистров продолжать нельзя.
 
-    uint64_t config = hpetReg->TIM0_CONF; // Читаем настройки и возможности компаратора 0.
-    if (!(config & HPET_TN_PER_INT_CAP)) // Бит 4: умеет ли он выдавать периодические прерывания?
+    uint64_t config = hpetReg->TIM0_CONF;                           // Читаем настройки и возможности компаратора 0.
+    if (!(config & HPET_TN_PER_INT_CAP))                            // Бит 4: умеет ли он выдавать периодические прерывания?
         panic("HPET timer 0 does not support periodic interrupts"); // Иначе требуемый режим недоступен.
 
-    uint64_t ticks = hpetFreq / 2; // Частота в тиках/с; половина даёт интервал 0,5 с.
-    if (ticks == 0) // Нулевой интервал нельзя записывать в компаратор.
+    uint64_t ticks = hpetFreq / 2;            // Частота в тиках/с; половина даёт интервал 0,5 с.
+    if (ticks == 0)                           // Нулевой интервал нельзя записывать в компаратор.
         panic("HPET timer 0 period is zero"); // Сообщаем об ошибочной частоте HPET.
 
     hpetReg->GEN_CONF &= ~HPET_ENABLE_CNF; // Останавливаем общий счётчик на время настройки.
-    hpetReg->MAIN_CNT = 0; // Начинаем отсчёт с нуля, чтобы первое совпадение было через 0,5 с.
+    hpetReg->MAIN_CNT = 0;                 // Начинаем отсчёт с нуля, чтобы первое совпадение было через 0,5 с.
 
     config &= ~(HPET_TN_INT_TYPE_CNF | HPET_TN_FSB_EN_CNF); // Выбираем фронт IRQ и доставку через PIC.
-    config |= HPET_TN_TYPE_CNF | HPET_TN_INT_ENB_CNF; // Включаем периодический режим и выдачу IRQ.
-    hpetReg->TIM0_CONF = config; // Применяем режим к компаратору 0.
-    hpetReg->TIM0_CONF = config | HPET_TN_VAL_SET_CNF; // Разрешаем задать начальное значение сравнения.
-    hpetReg->TIM0_COMP = ticks; // Первое совпадение и последующие интервалы: ticks тиков.
+    config |= HPET_TN_TYPE_CNF | HPET_TN_INT_ENB_CNF;       // Включаем периодический режим и выдачу IRQ.
+    hpetReg->TIM0_CONF = config;                            // Применяем режим к компаратору 0.
+    hpetReg->TIM0_CONF = config | HPET_TN_VAL_SET_CNF;      // Разрешаем задать начальное значение сравнения.
+    hpetReg->TIM0_COMP = ticks;                             // Первое совпадение и последующие интервалы: ticks тиков.
 
     hpetReg->GEN_CONF |= HPET_LEG_RT_CNF | HPET_ENABLE_CNF; // Направляем HPET 0 на IRQ0 и запускаем счётчик.
-    pic_irq_unmask(IRQ_TIMER); // Разрешаем линии IRQ0 проходить через PIC к процессору.
+    pic_irq_unmask(IRQ_TIMER);                              // Разрешаем линии IRQ0 проходить через PIC к процессору.
 }
 
 void
@@ -334,28 +334,28 @@ hpet_enable_interrupts_tim1(void) {
     // https://www.intel.com/content/dam/www/public/us/en/documents/technical-specifications/software-developers-hpet-spec-1-0a.pdf#page=21
     // LegacyReplacement routing, section 2.4.2.1:
     // https://www.intel.com/content/dam/www/public/us/en/documents/technical-specifications/software-developers-hpet-spec-1-0a.pdf#page=24
-    if (hpetReg == NULL) // Проверяем, что hpet_init() отобразила регистры HPET.
+    if (hpetReg == NULL)                  // Проверяем, что hpet_init() отобразила регистры HPET.
         panic("HPET is not initialized"); // Без адреса регистров продолжать нельзя.
 
-    uint64_t config = hpetReg->TIM1_CONF; // Читаем настройки и возможности компаратора 1.
-    if (!(config & HPET_TN_PER_INT_CAP)) // Бит 4: умеет ли он выдавать периодические прерывания?
+    uint64_t config = hpetReg->TIM1_CONF;                           // Читаем настройки и возможности компаратора 1.
+    if (!(config & HPET_TN_PER_INT_CAP))                            // Бит 4: умеет ли он выдавать периодические прерывания?
         panic("HPET timer 1 does not support periodic interrupts"); // Иначе требуемый режим недоступен.
 
     uint64_t ticks = hpetFreq + hpetFreq / 2; // Одна секунда и ещё половина: 1,5 с в тиках.
-    if (ticks == 0) // Нулевой интервал нельзя записывать в компаратор.
+    if (ticks == 0)                           // Нулевой интервал нельзя записывать в компаратор.
         panic("HPET timer 1 period is zero"); // Сообщаем об ошибочной частоте HPET.
 
     hpetReg->GEN_CONF &= ~HPET_ENABLE_CNF; // Останавливаем общий счётчик на время настройки.
-    hpetReg->MAIN_CNT = 0; // Начинаем отсчёт с нуля, чтобы первое совпадение было через 1,5 с.
+    hpetReg->MAIN_CNT = 0;                 // Начинаем отсчёт с нуля, чтобы первое совпадение было через 1,5 с.
 
     config &= ~(HPET_TN_INT_TYPE_CNF | HPET_TN_FSB_EN_CNF); // Выбираем фронт IRQ и доставку через PIC.
-    config |= HPET_TN_TYPE_CNF | HPET_TN_INT_ENB_CNF; // Включаем периодический режим и выдачу IRQ.
-    hpetReg->TIM1_CONF = config; // Применяем режим к компаратору 1.
-    hpetReg->TIM1_CONF = config | HPET_TN_VAL_SET_CNF; // Разрешаем задать начальное значение сравнения.
-    hpetReg->TIM1_COMP = ticks; // Первое совпадение и последующие интервалы: ticks тиков.
+    config |= HPET_TN_TYPE_CNF | HPET_TN_INT_ENB_CNF;       // Включаем периодический режим и выдачу IRQ.
+    hpetReg->TIM1_CONF = config;                            // Применяем режим к компаратору 1.
+    hpetReg->TIM1_CONF = config | HPET_TN_VAL_SET_CNF;      // Разрешаем задать начальное значение сравнения.
+    hpetReg->TIM1_COMP = ticks;                             // Первое совпадение и последующие интервалы: ticks тиков.
 
     hpetReg->GEN_CONF |= HPET_LEG_RT_CNF | HPET_ENABLE_CNF; // Направляем HPET 1 на IRQ8 и запускаем счётчик.
-    pic_irq_unmask(IRQ_CLOCK); // Разрешаем линии IRQ8 проходить через PIC к процессору.
+    pic_irq_unmask(IRQ_CLOCK);                              // Разрешаем линии IRQ8 проходить через PIC к процессору.
 }
 
 void
@@ -390,7 +390,7 @@ hpet_cpu_frequency(void) {
         panic("HPET counter wraps in less than one second");
 
     uint64_t hpet_start = hpet_get_main_cnt(); // Запоминаем начало секунды по HPET.
-    uint64_t tsc_start = read_tsc(); // Запоминаем, сколько тактов процессора уже прошло.
+    uint64_t tsc_start = read_tsc();           // Запоминаем, сколько тактов процессора уже прошло.
     while (((hpet_get_main_cnt() - hpet_start) & counter_mask) < hpetFreq)
         asm volatile("pause"); // Ждём секунду; маска учитывает переполнение 32-битного счётчика.
 
@@ -419,13 +419,13 @@ pmtimer_cpu_frequency(void) {
     if (cpu_freq != 0) // Частоту уже измеряли: повторно ждать секунду не нужно.
         return cpu_freq;
 
-    FADT *fadt = get_fadt(); // Из FADT берём адрес PM-таймера и его разрядность.
+    FADT *fadt = get_fadt();                     // Из FADT берём адрес PM-таймера и его разрядность.
     if (fadt == NULL || fadt->PMTimerBlock == 0) // Без порта PM_TMR измерение невозможно.
         panic("ACPI PM timer is unavailable");
 
     uint32_t counter_mask = (fadt->Flags & (1u << 8)) ? UINT32_MAX : 0x00FFFFFFu; // TMR_VAL_EXT: 32 или 24 бита.
-    uint32_t timer_start = pmtimer_get_timeval() & counter_mask; // Начальное значение PM-таймера.
-    uint64_t tsc_start = read_tsc(); // Начальное значение счётчика тактов процессора.
+    uint32_t timer_start = pmtimer_get_timeval() & counter_mask;                  // Начальное значение PM-таймера.
+    uint64_t tsc_start = read_tsc();                                              // Начальное значение счётчика тактов процессора.
     while (((pmtimer_get_timeval() - timer_start) & counter_mask) < PM_FREQ)
         asm volatile("pause"); // Ждём 3 579 545 тиков; маска учитывает переполнение счётчика.
 

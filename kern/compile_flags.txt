@@ -1,0 +1,8 @@
+-I..
+-std=gnu17
+-ffreestanding
+-m64
+-DJOS_KERNEL
+-DLAB=6
+-DCONFIG_KSPACE
+-Ddebug=0
