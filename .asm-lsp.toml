@@ -1,0 +1,7 @@
+[default_config]
+assembler = "gas"
+instruction_set = "x86-64"
+
+[default_config.opts]
+compiler = "gcc"
+compile_flags_txt = ["-x", "assembler-with-cpp", "-I.", "-DJOS_KERNEL", "-DLAB=6", "-Ddebug=0", "-DCONFIG_KSPACE", "-c", "-o", "/dev/null"]

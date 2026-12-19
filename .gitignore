@@ -34,3 +34,10 @@
 /LoaderPkg/ESP
 /LoaderPkg/efibuild.sh
 /LoaderPkg/mtoc-mac64.sha256
+
+# Local editor settings and generated language server files
+/.vscode/
+/.idea/
+.cache/clangd/
+/compile_commands.json
+__pycache__/

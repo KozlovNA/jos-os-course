@@ -1,0 +1,30 @@
+CompileFlags:
+  Add: [-ffreestanding, -fno-builtin, -m64, -mno-red-zone, -DLAB=6, -Ddebug=0, -DCONFIG_KSPACE]
+---
+If:
+  PathMatch: (kern|lib|llvm)/.*
+CompileFlags:
+  Add: [-DJOS_KERNEL]
+---
+If:
+  PathMatch: prog/.*
+CompileFlags:
+  Add: [-DJOS_PROG]
+---
+If:
+  PathMatch: LoaderPkg/(Loader|Include)/.*
+CompileFlags:
+  Remove: [-DLAB=6, -Ddebug=0, -DCONFIG_KSPACE]
+  Add: [-include, Uefi.h, -include, Guid/Acpi.h, -fshort-wchar, -ILoaderPkg/Include, -ILoaderPkg/Loader, -ILoaderPkg/UDK/MdePkg/Include, -ILoaderPkg/UDK/MdeModulePkg/Include, -ILoaderPkg/UDK/OvmfPkg/Include]
+---
+If:
+  PathMatch: LoaderPkg/(Loader|Include)/.*
+  PathExclude: LoaderPkg/Loader/Ia32/.*
+CompileFlags:
+  Add: [-ILoaderPkg/UDK/MdePkg/Include/X64]
+---
+If:
+  PathMatch: LoaderPkg/Loader/Ia32/.*
+CompileFlags:
+  Remove: [-m64]
+  Add: [-m32, -ILoaderPkg/UDK/MdePkg/Include/Ia32]
