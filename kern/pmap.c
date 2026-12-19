@@ -336,14 +336,14 @@ attach_region(uintptr_t start, uintptr_t end, enum PageState type) {
         while (class + 1 < MAX_CLASS &&
                !(start & CLASS_MASK(class + 1)) &&
                CLASS_SIZE(class + 1) <= end - start)
-            class++;
+            class ++;
 
         // Keep earlier reservations when a larger allocatable range overlaps them.
         if (type == ALLOCATABLE_NODE) {
             while (class > 0) {
                 struct Page *existing = page_lookup(NULL, start, class, PARTIAL_NODE, 0);
                 if (!existing || (!existing->left && !existing->right)) break;
-                class--;
+                class --;
             }
         }
 
@@ -463,7 +463,7 @@ dump_memory_lists(void) {
     size_t total = 0;
 
     cprintf("Free physical memory by class:\n");
-    for (int class = 0; class < MAX_CLASS; class++) {
+    for (int class = 0; class < MAX_CLASS; class ++) {
         struct List *head = &free_classes[class];
         if (list_empty(head)) continue;
 
