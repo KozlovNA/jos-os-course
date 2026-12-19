@@ -77,10 +77,10 @@ acpi_enable(void) {
 static bool
 acpi_checksum_valid(const void *table, size_t length) {
     const uint8_t *bytes = table;
-    uint8_t checksum = 0;
+    unsigned int checksum = 0;
     for (size_t i = 0; i < length; i++)
         checksum += bytes[i];
-    return checksum == 0;
+    return (checksum & 0xffu) == 0;
 }
 
 static void *
