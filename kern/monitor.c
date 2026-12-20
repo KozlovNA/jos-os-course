@@ -9,6 +9,7 @@
 #include <inc/x86.h>
 
 #include <kern/nvme.h>
+#include <kern/pci.h>
 #include <kern/console.h>
 #include <kern/monitor.h>
 #include <kern/kclock.h>
@@ -33,7 +34,25 @@ int mon_stop(int argc, char **argv, struct Trapframe *tf);
 int mon_frequency(int argc, char **argv, struct Trapframe *tf);
 int mon_memory(int argc, char **argv, struct Trapframe *tf);
 
-/* Read-only disk inspection. Parse decimal LBAs without signed overflow. */
+/* Выводим адрес функции, производителя, модель, класс и линию прерывания. */
+static bool
+print_pci_device(const struct PciDevice *dev, void *arg) {
+    (void)arg;
+    cprintf("%02x:%02x.%x  %04x:%04x  %06x  %u\n",
+            dev->addr.bus, dev->addr.slot, dev->addr.function,
+            dev->vendor_id, dev->device_id, dev->class_code, dev->irq);
+    return false;
+}
+
+/* Команда pci только читает конфигурацию устройств. */
+static int
+mon_pci(int argc, char **argv, struct Trapframe *tf) {
+    cprintf("Address  Vendor:ID  Class   IRQ\n");
+    pci_scan(print_pci_device, NULL);
+    return 0;
+}
+
+/* Команда nvme показывает состояние диска, а nvme <LBA> читает сектор по десятичному номеру. */
 static int
 mon_nvme(int argc, char **argv, struct Trapframe *tf) {
     if (argc == 1) {
@@ -89,6 +108,7 @@ static struct Command commands[] = {
         {"timer_start", "Start timer", mon_start},
         {"timer_stop", "Stop timer", mon_stop},
         {"timer_freq", "Get timer frequency", mon_frequency},
+        {"pci", "List PCI functions and their class codes", mon_pci},
         {"nvme", "Show controller status or read a sector with nvme <LBA>", mon_nvme},
         {"memory", "Display free physical memory by class", mon_memory},
 };

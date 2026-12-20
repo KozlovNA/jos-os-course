@@ -14,6 +14,7 @@ KERN_LDFLAGS := $(LDFLAGS) -T kern/kernel.ld -nostdlib
 KERN_SRCFILES := kern/bootstrap.S \
 			kern/entry.S \
 			kern/init.c \
+			kern/pci.c \
 			kern/nvme.c \
 			kern/nvme_x86.c \
 			kern/nvme_q35.c \
@@ -52,8 +53,8 @@ KERN_SRCFILES += kern/nvme_kasan.c
 # Match the lab 6 shadow offset in inc/memlayout.h.
 NVME_KASAN_OFFSET := $(shell awk '/^#define NVME_KASAN_OFFSET / {print $$3}' kern/nvme_kasan.h)
 KERN_CFLAGS += -DNVME_KASAN
-$(addprefix $(OBJDIR)/kern/,nvme.o nvme_q35.o nvme_x86.o nvme_test.o): kern/nvme_kasan.h
-$(addprefix $(OBJDIR)/kern/,nvme.o nvme_q35.o nvme_x86.o nvme_test.o): KERN_SAN_CFLAGS += \
+$(addprefix $(OBJDIR)/kern/,pci.o nvme.o nvme_q35.o nvme_x86.o nvme_test.o): kern/nvme_kasan.h
+$(addprefix $(OBJDIR)/kern/,pci.o nvme.o nvme_q35.o nvme_x86.o nvme_test.o): KERN_SAN_CFLAGS += \
 	-fsanitize=kernel-address -mllvm -asan-mapping-offset=$(NVME_KASAN_OFFSET)
 endif
 endif
