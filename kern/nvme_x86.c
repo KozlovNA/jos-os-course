@@ -4,18 +4,20 @@
 #include <kern/pmap.h>
 #include <kern/trap.h>
 
-/* The lab 6 kernel image is reserved and physically contiguous. */
+/* В lab6 память образа ядра физически непрерывна и зарезервирована. */
 static struct NvmeDma dma;
 static uint8_t disk_irq;
 
 extern void nvme_thdlr(void);
 
+/* Обрабатывает ответ NVMe и только затем подтверждает прерывание контроллеру PIC. */
 void
 nvme_interrupt(void) {
     nvme_handle_irq();
     pic_send_eoi(disk_irq);
 }
 
+/* Ждёт нужного значения CSTS.RDY до ошибки или истечения таймаута в тактах TSC. */
 int
 nvme_wait_ready(volatile struct NvmeRegisters *regs, bool ready, uint64_t ticks) {
     uint64_t start = read_tsc();
@@ -28,11 +30,13 @@ nvme_wait_ready(volatile struct NvmeRegisters *regs, bool ready, uint64_t ticks)
     }
 }
 
+/* Отображает регистры NVMe в память, подключает обработчик IRQ и запускает диск. */
 int
 nvme_attach(physaddr_t bar, uint8_t irq, uint32_t nsid, const struct BlockDevice **out) {
     if (!out) return -E_INVAL;
     *out = NULL;
-    /* Early identity mappings only have the first PML4 slot available. */
+
+    /* Ранние таблицы страниц допускают прямое отображение только в первом слоте PML4. */
     if (!bar || (bar & (PAGE_SIZE - 1)) || bar > (1ULL << PML4_SHIFT) - sizeof(struct NvmeRegisters) ||
         irq >= MAX_IRQS || irq == IRQ_SLAVE || !nsid || nsid == UINT32_MAX)
         return -E_INVAL;
@@ -41,14 +45,17 @@ nvme_attach(physaddr_t bar, uint8_t irq, uint32_t nsid, const struct BlockDevice
 
     volatile struct NvmeRegisters *regs = mmio_map_region(bar, sizeof(*regs));
     if (!regs) return -E_NO_MEM;
-#ifdef NVME_KASAN_OFFSET
+#ifdef NVME_KASAN
     extern void nvme_kasan_mmio(uintptr_t va, size_t size);
     nvme_kasan_mmio((uintptr_t)regs, sizeof(*regs));
 #endif
     disk_irq = irq;
+    /* По этому вектору процессор перейдёт в nvme_thdlr из trapentry.S. */
     idt[IRQ_OFFSET + irq] = GATE(0, GD_KT, (uintptr_t)nvme_thdlr, 0);
+    /* Ядру нужен виртуальный адрес dma, контроллеру - физический PADDR(&dma). */
     int rc = nvme_start(regs, irq, nsid, &dma, PADDR(&dma), out);
     if (rc < 0) {
+        /* При ошибке запуска освобождаем вектор. */
         idt[IRQ_OFFSET + irq] = (struct Gatedesc){0};
         disk_irq = 0;
         return rc;
