@@ -50,7 +50,7 @@ static struct Command commands[] = {
         {"timer_stop", "Stop timer", mon_stop},
         {"timer_freq", "Get timer frequency", mon_frequency},
         {"memory", "Display free physical memory by class", mon_memory},
-        {"fs", "JOSFS commands on the test RAM disk (fs help)", mon_fs},
+        {"fs", "JOSFS commands on RAM disk or NVMe (fs help)", mon_fs},
 };
 #define NCOMMANDS (sizeof(commands) / sizeof(commands[0]))
 

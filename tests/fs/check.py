@@ -27,6 +27,9 @@ BOOT = {"X64": "BOOTX64.efi", "IA32": "BOOTIa32.efi"}
 COMMANDS = [
     ("help", r"fs - JOSFS commands .*"),
     ("fs info", r"JOSFS v1 test RAM disk, 96 KiB, unmounted"),
+    ("fs mount nvme", r"fs mount failed \(-10\).*"),
+    ("fs mkfs nvme", r"fs mkfs failed \(-3\).*"),
+    ("fs touch /missing", r"fs touch failed \(-10\).*"),
     ("fs mount ram", r"fs mount failed \(-3\).*"),
     ("fs mkfs", r"fs mkfs failed \(-3\).*"),
     ("fs mkfs ram", r"fs mkfs OK"),
@@ -35,6 +38,7 @@ COMMANDS = [
     ("fs mkdir /docs/sub", r"fs mkdir OK"),
     ("fs touch /docs/sub/hello", r"fs touch OK"),
     ("fs write /docs/sub/hello hello from JOS", r"fs write OK"),
+    ("fs mount nvme", r"fs mount failed \(-13\).*"),
     ("fs touch /docs/sub/hello", r"fs touch OK"),
     ("fs ls", r"dir docs  inode=\d+ bytes=64"),
     ("fs ls /docs/sub", r"file hello  inode=\d+ bytes=14"),
@@ -65,11 +69,28 @@ def copy_tree(tree, arch):
         dst = tree / src.relative_to(ROOT)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(src, dst)
+    copy_firmware(tree, arch)
+
+
+def copy_firmware(tree, arch):
     (tree / ".git/hooks").mkdir(parents=True)
     binaries = Path("LoaderPkg/Binaries")
     (tree / binaries).mkdir(parents=True, exist_ok=True)
     for name in (f"OVMF-{arch}.fd", f"Loader-{arch}.efi"):
         shutil.copy(ROOT / binaries / name, tree / binaries / name)
+
+
+def check_provider():
+    # Test platform ownership and flush retries independently of the driver.
+    sources = sorted(p for p in (ROOT / "kern/fs").glob("*.c")
+                     if not p.name.endswith("_test.c"))
+    with tempfile.TemporaryDirectory(prefix="jos-fs-provider-") as directory:
+        binary = Path(directory) / "provider"
+        subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-I.",
+                        "tests/fs/provider.c", "kern/ramdisk.c", *sources, "-o", binary],
+                       cwd=ROOT, check=True)
+        subprocess.run([binary], check=True)
+        print("RAM-backed monitor provider PASS", flush=True)
 
 
 def read_prompt(guest):
@@ -86,25 +107,26 @@ def read_prompt(guest):
         sys.stdout.buffer.flush()
         output.extend(chunk)
     text = output.decode(errors="replace").replace("\r", "")
-    if any(error in text for error in ("kernel panic", "UBSAN:", "KASAN:")):
+    if any(error in text for error in ("kernel panic", "kernel warning", "UBSAN:", "ASAN:")):
         raise RuntimeError("kernel or sanitizer diagnostic")
     return text.splitlines()
 
 
-def run_monitor(tree, arch):
+def run_monitor(tree, arch, commands=COMMANDS, *, boot_line="RAM disk tests passed", devices=()):
     cmd = [
         os.environ.get("QEMU", "qemu-system-x86_64"),
         "-display", "none", "-serial", "stdio", "-no-reboot",
         "-M", "q35", "-m", "512M", "-cpu", "Nehalem",
         "-bios", f"LoaderPkg/Binaries/OVMF-{arch}.fd",
         "-drive", "format=raw,file=fat:LoaderPkg/ESP,snapshot=on",
+        *devices,
     ]
     with subprocess.Popen(cmd, cwd=tree, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, env=dict(os.environ, TMPDIR=str(tree))) as guest:
         try:
-            if "RAM disk tests passed" not in read_prompt(guest):
-                raise RuntimeError("RAM disk test completion missing")
-            for command, expected in COMMANDS:
+            if boot_line not in read_prompt(guest):
+                raise RuntimeError(f"missing boot message: {boot_line}")
+            for command, expected in commands:
                 guest.stdin.write((command + "\r").encode())
                 guest.stdin.flush()
                 lines = [line for line in read_prompt(guest) if line != command]
@@ -145,6 +167,8 @@ def main():
     parser.add_argument("check", choices=["monitor", "lab6"])
     parser.add_argument("--arch", choices=BOOT)
     args = parser.parse_args()
+    if args.check == "monitor":
+        check_provider()
     failed = False
     for arch in ([args.arch] if args.arch else BOOT):
         try:
