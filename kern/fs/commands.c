@@ -5,15 +5,6 @@
 #include <kern/fs/internal.h>
 #include <kern/ramdisk.h>
 
-/* Platform storage is optional in standalone JOSFS builds. Check the
- * address of the weak symbol before loading the published pointer. */
-#pragma weak storage_device
-
-static const struct BlockDevice *
-nvme_device(void) {
-    return &storage_device ? storage_device : NULL;
-}
-
 /* The monitor owns only this volatile test image. */
 static uint8_t image[24 * FS_BLOCK_SIZE];
 static const struct BlockDevice *mounted;
@@ -21,7 +12,8 @@ static bool owns_ram;
 
 static void
 usage(void) {
-    cprintf("fs info | fs mkfs ram (erases test RAM disk) | fs mount ram|nvme\n"
+    cprintf("fs info | fs mount ram|nvme | fs mkfs ram\n"
+            "fs mkfs nvme --erase (erases the NVMe data disk)\n"
             "fs ls [path] | fs stat path | fs mkdir path | fs rmdir path\n"
             "fs touch path | fs write path text... | fs cat path | fs rm path\n"
             "fs sync | fs umount\n");
@@ -30,14 +22,14 @@ usage(void) {
 static int
 open_device(const char *name, bool format) {
     bool ram = !strcmp(name, "ram");
-    if (!ram && (format || strcmp(name, "nvme"))) return -E_INVAL;
+    if (!ram && strcmp(name, "nvme")) return -E_INVAL;
     if (fs_volume.dev) return -E_BUSY;
     const struct BlockDevice *dev;
     if (ram) {
         int rc = ramdisk_attach(image, sizeof(image), 512, &dev);
         if (rc < 0) return rc;
     } else {
-        dev = nvme_device();
+        dev = storage_device;
         if (!dev) return -E_NO_ENT;
     }
     int rc = format ? fs_format(dev) : fs_mount(dev);
@@ -101,7 +93,7 @@ run_command(int argc, char **argv) {
     if (!strcmp(op, "info") && argc == 2) {
         cprintf("JOSFS v%u test RAM disk, %lu KiB, %s\n", FS_VERSION,
                 (unsigned long)(sizeof(image) / 1024), owns_ram ? "mounted" : "unmounted");
-        const struct BlockDevice *dev = nvme_device();
+        const struct BlockDevice *dev = storage_device;
         if (dev)
             cprintf("NVMe, %lu sectors of %u bytes, %s\n", (unsigned long)dev->sector_count,
                     dev->sector_size, mounted == dev ? "mounted" : "unmounted");
@@ -109,9 +101,13 @@ run_command(int argc, char **argv) {
             cprintf("NVMe unavailable\n");
         return 0;
     }
-    if (!strcmp(op, "mkfs") || !strcmp(op, "mount")) {
-        if (argc != 3) return -E_INVAL;
-        return open_device(argv[2], !strcmp(op, "mkfs"));
+    if (!strcmp(op, "mount") && argc == 3) return open_device(argv[2], false);
+    if (!strcmp(op, "mkfs")) {
+        /* На постоянном диске форматирование требует явного подтверждения. */
+        if (argc == 3 && !strcmp(argv[2], "ram")) return open_device("ram", true);
+        if (argc == 4 && !strcmp(argv[2], "nvme") && !strcmp(argv[3], "--erase"))
+            return open_device("nvme", true);
+        return -E_INVAL;
     }
     if (!mounted || mounted != fs_volume.dev) return -E_NO_ENT;
     if (!strcmp(op, "umount") && argc == 2) {
