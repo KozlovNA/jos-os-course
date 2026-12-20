@@ -20,6 +20,7 @@ KERN_SRCFILES := kern/bootstrap.S \
 			kern/monitor.c \
 			kern/ramdisk.c \
 			kern/fs/block.c \
+			kern/fs/layout.c \
 			kern/pmap.c \
 			kern/env.c \
 			kern/kclock.c \
@@ -40,7 +41,7 @@ KERN_SRCFILES := kern/bootstrap.S \
 			kern/spinlock.c
 
 ifeq ($(RAMDISK_TEST),1)
-KERN_SRCFILES += kern/ramdisk_test.c kern/fs/block_test.c
+KERN_SRCFILES += kern/ramdisk_test.c kern/fs/block_test.c kern/fs/layout_test.c
 INIT_CFLAGS += -DRAMDISK_TEST
 endif
 
