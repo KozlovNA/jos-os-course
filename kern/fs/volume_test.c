@@ -124,6 +124,17 @@ test_corruption(void) {
     flip_and_reject(file.indirect, 0, last ^ DATA);
     flip_and_reject(file.indirect, 0, last);
     flip_and_reject(file.indirect, sizeof(last), last);
+
+    /* Третий inode сам по себе корректен, но берет чужой блок.
+     * Проверяем прямую ссылку, таблицу адресов и данные из таблицы. */
+    image[INODE_MAP][0] |= 1U << 3;
+    struct FsInode other = {.type = FS_INODE_FILE, .size_bytes = 1};
+    uint32_t shared[] = {file.direct[0], file.indirect, last};
+    for (size_t i = 0; i < sizeof(shared) / sizeof(shared[0]); i++) {
+        other.direct[0] = shared[i];
+        memcpy(image[TABLE] + 3 * sizeof(other), &other, sizeof(other));
+        expect_rejection(ram, -E_INVAL);
+    }
 }
 
 static void

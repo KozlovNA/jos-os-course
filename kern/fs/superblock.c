@@ -84,19 +84,25 @@ fs_load_node(uint32_t number, struct FsNode *node) {
     return check_inode(&fs_volume, &node->inode, &cached_page, node->blocks);
 }
 
-static int
-check_metadata(const struct FsVolume *vol) {
-    const struct FsSuperblock *sb = &vol->sb;
-    uint32_t cached_page = 0;
-    for (uint32_t i = 0; i < sb->block_bitmap.blocks; i++) {
-        uint32_t base = i * FS_BITS_PER_BLOCK;
-        uint32_t reserved = base < sb->data.start ? sb->data.start - base : 0;
-        cached_page = sb->block_bitmap.start + i;
-        int rc = read_map(vol->dev, cached_page, block_map, MIN(reserved, FS_BITS_PER_BLOCK),
-                          MIN(sb->block_count - base, FS_BITS_PER_BLOCK));
-        if (rc < 0) return rc;
-    }
+/* При монтировании один бит соответствует одному блоку в текущем диапазоне.
+ * Вторая ссылка на тот же блок означает, что при записи можно испортить другой файл. */
+static uint8_t claimed[FS_BLOCK_SIZE];
 
+static bool
+claim_block(uint32_t block, uint32_t page_index, uint32_t *next) {
+    uint32_t page = block / FS_BITS_PER_BLOCK;
+    if (page > page_index && page < *next) *next = page;
+    if (page != page_index) return true;
+    if (fs_bit_set(claimed, block)) return false;
+    uint32_t bit = block % FS_BITS_PER_BLOCK;
+    claimed[bit / 8] |= 1U << (bit % 8);
+    return true;
+}
+
+/* Проверяем владельцев блоков данных и самих таблиц косвенной адресации. */
+static int
+check_owners(const struct FsVolume *vol, uint32_t *cached_page, uint32_t page_index, uint32_t *next) {
+    const struct FsSuperblock *sb = &vol->sb;
     const struct FsInode empty = {0};
     for (uint32_t i = 0; i < sb->inode_table.blocks; i++) {
         uint32_t base = i * FS_INODES_PER_BLOCK;
@@ -115,9 +121,40 @@ check_metadata(const struct FsVolume *vol) {
                 continue;
             }
             if (number == FS_ROOT_INODE && inodes[j].type != FS_INODE_DIR) return -E_INVAL;
-            rc = check_inode(vol, &inodes[j], &cached_page, links);
+            rc = check_inode(vol, &inodes[j], cached_page, links);
             if (rc < 0) return rc;
+            if (inodes[j].indirect && !claim_block(inodes[j].indirect, page_index, next))
+                return -E_INVAL;
+            uint32_t count = CEILDIV(inodes[j].size_bytes, FS_BLOCK_SIZE);
+            for (uint32_t k = 0; k < count; k++)
+                if (!claim_block(links[k], page_index, next)) return -E_INVAL;
         }
+    }
+    return 0;
+}
+
+static int
+check_metadata(const struct FsVolume *vol) {
+    const struct FsSuperblock *sb = &vol->sb;
+    uint32_t cached_page = 0;
+    for (uint32_t i = 0; i < sb->block_bitmap.blocks; i++) {
+        uint32_t base = i * FS_BITS_PER_BLOCK;
+        uint32_t reserved = base < sb->data.start ? sb->data.start - base : 0;
+        cached_page = sb->block_bitmap.start + i;
+        int rc = read_map(vol->dev, cached_page, block_map, MIN(reserved, FS_BITS_PER_BLOCK),
+                          MIN(sb->block_count - base, FS_BITS_PER_BLOCK));
+        if (rc < 0) return rc;
+    }
+
+    /* Одна страница покрывает 128 МиБ диска. Повторяем обход только для
+     * диапазонов, на которые действительно есть ссылки из inode. */
+    uint32_t page_index = sb->data.start / FS_BITS_PER_BLOCK;
+    while (page_index < sb->block_bitmap.blocks) {
+        uint32_t next = sb->block_bitmap.blocks;
+        memset(claimed, 0, sizeof(claimed));
+        int rc = check_owners(vol, &cached_page, page_index, &next);
+        if (rc < 0) return rc;
+        page_index = next;
     }
     return 0;
 }
