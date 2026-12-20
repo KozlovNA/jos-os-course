@@ -141,6 +141,13 @@ read_geometry(void) {
     if ((info->sq_entry_size & 0xf) != 6 || (info->cq_entry_size & 0xf) != 4)
         return -E_NO_SYS;
 
+    /* CNS=2 возвращает активные NSID после указанного номера.
+     * Берём первый из списка до того, как следующий Identify перезапишет data. */
+    rc = identify(NVME_IDENTIFY_ACTIVE_LIST, 0);
+    if (rc < 0) return rc;
+    disk.nsid = disk.dma->data.active_nsids[0];
+    if (!disk.nsid) return -E_NO_ENT;
+    if (disk.nsid == UINT32_MAX) return -E_INVAL;
     rc = identify(NVME_IDENTIFY_NAMESPACE, disk.nsid);
     if (rc < 0) return rc;
     const struct NvmeNamespace *ns = &disk.dma->data.ns;
@@ -267,7 +274,7 @@ nvme_flush(void) {
  * https://nvmexpress.org/wp-content/uploads/NVM-Express-1_4b-2020.09.21-Ratified.pdf#page=297 */
 /* Запускает контроллер и при успехе возвращает через out интерфейс блочного устройства. */
 int
-nvme_start(volatile struct NvmeRegisters *regs, uint8_t irq, uint32_t nsid,
+nvme_start(volatile struct NvmeRegisters *regs, uint8_t irq,
            struct NvmeDma *dma, physaddr_t dma_pa, const struct BlockDevice **out) {
     *out = NULL;
     if (disk.regs) return -E_BUSY;
@@ -284,7 +291,6 @@ nvme_start(volatile struct NvmeRegisters *regs, uint8_t irq, uint32_t nsid,
 
     disk.regs = regs;
     disk.irq = irq;
-    disk.nsid = nsid;
     disk.dma = dma;
     disk.dma_pa = dma_pa;
     uint64_t ticks = tsc_calibrate();

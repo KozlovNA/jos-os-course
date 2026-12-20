@@ -26,7 +26,7 @@ nvme_test(void) {
     assert(dev->sector_count == TEST_BYTES / size);
     uint64_t last = dev->sector_count - 1;
     size_t length = TEST_COUNT * size;
-    assert(nvme_irq_count() == 5);
+    assert(nvme_irq_count() == 6);
     assert(dev->read(0, 1, output) == 0);
     assert(memcmp(output, "JOS-NVME-TEST", 13) == 0);
 

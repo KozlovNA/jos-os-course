@@ -55,20 +55,24 @@ admin_command(const struct NvmeCommand *cmd, unsigned pos) {
         dma.data.controller.cq_entry_size = 0x44;
         break;
     case 1:
+        assert(cmd->opcode == NVME_ADMIN_IDENTIFY && cmd->cdw10 == 2 && !cmd->nsid);
+        if (strcmp(scenario, "empty")) dma.data.active_nsids[0] = TEST_NSID;
+        break;
+    case 2:
         assert(cmd->opcode == NVME_ADMIN_IDENTIFY && !cmd->cdw10 && cmd->nsid == TEST_NSID);
         dma.data.ns.size = dma.data.ns.capacity = TEST_LBA + 1;
         dma.data.ns.format = dma.data.ns.last_format = 1;
         dma.data.ns.formats[1].data_shift = 12;
         if (!strcmp(scenario, "metadata")) dma.data.ns.formats[1].metadata_size = 8;
         break;
-    case 2:
+    case 3:
         assert(cmd->opcode == NVME_ADMIN_SET_FEATURES && cmd->cdw10 == 7 && !cmd->cdw11);
         break;
-    case 3:
+    case 4:
         assert(cmd->opcode == NVME_ADMIN_CREATE_CQ && cmd->prp1 == DMA_PA + offsetof(struct NvmeDma, io_cq));
         assert(cmd->cdw10 == ((io_depth - 1) << 16 | 1U) && cmd->cdw11 == 3);
         break;
-    case 4:
+    case 5:
         assert(cmd->opcode == NVME_ADMIN_CREATE_SQ && cmd->prp1 == DMA_PA + offsetof(struct NvmeDma, io_sq));
         assert(cmd->cdw10 == ((io_depth - 1) << 16 | 1U) && cmd->cdw11 == 0x10001);
         break;
@@ -80,7 +84,7 @@ admin_command(const struct NvmeCommand *cmd, unsigned pos) {
 /* Имитирует контроллер и передаёт ответ настоящему обработчику IRQ драйвера. */
 bool
 pic_wait_irq(uint8_t irq, volatile bool *done, uint64_t ticks) {
-    assert(irq == 10 && !*done && ticks > 0);
+    assert(irq == 5 && !*done && ticks > 0);
     unsigned id = dev ? 1 : 0;
     unsigned sequence = submitted[id]++;
     unsigned depth = id ? io_depth : admin_depth;
@@ -126,11 +130,15 @@ int
 main(int argc, char **argv) {
     assert(argc == 2);
     scenario = argv[1];
-    assert(nvme_start(&regs, 10, TEST_NSID, &dma, DMA_PA, &dev) == -E_NO_SYS);
+    assert(nvme_start(&regs, 5, &dma, DMA_PA, &dev) == -E_NO_SYS);
     io_depth = !strcmp(scenario, "max") ? 65536 : 7;
     admin_depth = io_depth > 4096 ? 4096 : io_depth;
     regs.cap = NVME_CAP_NVM | (1ULL << 32) | (io_depth - 1);
-    int rc = nvme_start(&regs, 10, TEST_NSID, &dma, DMA_PA, &dev);
+    int rc = nvme_start(&regs, 5, &dma, DMA_PA, &dev);
+    if (!strcmp(scenario, "empty")) {
+        assert(rc == -E_NO_ENT && !dev && !regs.cc);
+        return 0;
+    }
     if (!strcmp(scenario, "metadata") || !strcmp(scenario, "not-ready")) {
         assert(rc == (!strcmp(scenario, "metadata") ? -E_NO_SYS : -E_TIMEOUT));
         assert(!dev && !regs.cc);
@@ -145,7 +153,7 @@ main(int argc, char **argv) {
 
         /* Проходим все значения CID, включая переход с 65535 на ноль. */
         for (unsigned i = 0; i <= UINT16_MAX; i++) assert(!dev->flush());
-        assert(nvme_irq_count() == 65542);
+        assert(nvme_irq_count() == 65543);
     } else {
         assert(rc == (!strcmp(scenario, "timeout") ? -E_TIMEOUT : -E_IO));
         for (size_t i = 0; i < sizeof(buffer); i++) assert(buffer[i] == 0);

@@ -52,6 +52,7 @@
 #define NVME_CQ_IRQ_ENABLE       (1U << 1)
 #define NVME_IDENTIFY_NAMESPACE  0
 #define NVME_IDENTIFY_CONTROLLER 1
+#define NVME_IDENTIFY_ACTIVE_LIST 2
 #define NVME_IO_FLUSH            0x00
 #define NVME_IO_WRITE            0x01
 #define NVME_IO_READ             0x02
@@ -125,6 +126,7 @@ struct NvmeDma {
     _Alignas(NVME_PAGE_SIZE) union {
         uint8_t bytes[NVME_PAGE_SIZE];
         struct NvmeNamespace ns;
+        uint32_t active_nsids[NVME_PAGE_SIZE / sizeof(uint32_t)];
         struct NvmeControllerInfo controller;
     } data;
 };
@@ -137,7 +139,7 @@ _Static_assert(offsetof(struct NvmeNamespace, formats) == 128, "LBAF offset");
 _Static_assert(offsetof(struct NvmeControllerInfo, namespaces) == 516, "NN offset");
 _Static_assert(offsetof(struct NvmeDma, data) % NVME_PAGE_SIZE == 0, "DMA data alignment");
 
-int nvme_start(volatile struct NvmeRegisters *regs, uint8_t irq, uint32_t nsid,
+int nvme_start(volatile struct NvmeRegisters *regs, uint8_t irq,
                struct NvmeDma *dma, physaddr_t dma_pa, const struct BlockDevice **out);
 int nvme_wait_ready(volatile struct NvmeRegisters *regs, bool ready, uint64_t ticks);
 void nvme_handle_irq(void);

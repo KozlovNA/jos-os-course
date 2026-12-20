@@ -32,13 +32,13 @@ nvme_wait_ready(volatile struct NvmeRegisters *regs, bool ready, uint64_t ticks)
 
 /* Отображает регистры NVMe в память, подключает обработчик IRQ и запускает диск. */
 int
-nvme_attach(physaddr_t bar, uint8_t irq, uint32_t nsid, const struct BlockDevice **out) {
+nvme_attach(physaddr_t bar, uint8_t irq, const struct BlockDevice **out) {
     if (!out) return -E_INVAL;
     *out = NULL;
 
     /* Ранние таблицы страниц допускают прямое отображение только в первом слоте PML4. */
     if (!bar || (bar & (PAGE_SIZE - 1)) || bar > (1ULL << PML4_SHIFT) - sizeof(struct NvmeRegisters) ||
-        irq >= MAX_IRQS || irq == IRQ_SLAVE || !nsid || nsid == UINT32_MAX)
+        !irq || irq >= MAX_IRQS || irq == IRQ_SLAVE)
         return -E_INVAL;
     if ((read_rflags() & FL_IF) || idt[IRQ_OFFSET + irq].gd_p || disk_irq)
         return -E_BUSY;
@@ -53,7 +53,7 @@ nvme_attach(physaddr_t bar, uint8_t irq, uint32_t nsid, const struct BlockDevice
     /* По этому вектору процессор перейдёт в nvme_thdlr из trapentry.S. */
     idt[IRQ_OFFSET + irq] = GATE(0, GD_KT, (uintptr_t)nvme_thdlr, 0);
     /* Ядру нужен виртуальный адрес dma, контроллеру - физический PADDR(&dma). */
-    int rc = nvme_start(regs, irq, nsid, &dma, PADDR(&dma), out);
+    int rc = nvme_start(regs, irq, &dma, PADDR(&dma), out);
     if (rc < 0) {
         /* При ошибке запуска освобождаем вектор. */
         idt[IRQ_OFFSET + irq] = (struct Gatedesc){0};

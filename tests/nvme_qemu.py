@@ -29,7 +29,7 @@ def boot(args, expected, marker, address=None):
         raise SystemExit(f"Unexpected QEMU exit status {result.returncode}")
 
 
-def check_disk(args, size, address="00:04.0", bus=None):
+def check_disk(args, size, address="00:04.0", bus=None, nsid=None):
     """Создаёт временный диск и сравнивает весь образ с ожидаемым после записи."""
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "test.raw"
@@ -41,8 +41,13 @@ def check_disk(args, size, address="00:04.0", bus=None):
         location = f"bus={bus},addr={slot}" if bus else f"addr={slot}"
         device = (f"nvme,{location},serial=JOS0001,drive=scratch,"
                   f"logical_block_size={size},physical_block_size={size}")
-        boot(args + ["-drive", f"file={path},if=none,format=raw,id=scratch",
-                     "-device", device], 1, "NVMe guest tests passed", address)
+        devices = ["-device", device]
+        if nsid:
+            devices = ["-device", f"nvme,{location},serial=JOS0001,id=ctrl",
+                       "-device", f"nvme-ns,bus=ctrl,drive=scratch,nsid={nsid},"
+                                  f"logical_block_size={size},physical_block_size={size}"]
+        boot(args + ["-drive", f"file={path},if=none,format=raw,id=scratch"] + devices,
+             1, "NVMe guest tests passed", address)
         expected[17 * size:28 * size] = bytes((i * 37 + i // size) % 256 for i in range(11 * size))
         expected[-size:] = b"\x5a" * size
         if path.read_bytes() != expected:
@@ -54,6 +59,7 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     check_disk(args, 512)
     if "-S" not in args:
+        check_disk(args, 512, nsid=7)
         check_disk(args, 4096, "00:05.0")
         # Функция 0 занята, функция 1 отсутствует. Поиск должен дойти до функции 2.
         check_disk(args + ["-device", "pci-testdev,addr=05.0,multifunction=on"], 512, "00:05.2")
