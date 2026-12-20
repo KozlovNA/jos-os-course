@@ -214,6 +214,16 @@ test_rollback(enum Edit edit, const struct BlockDevice *dev) {
 /* Keep the 4 MiB maximum-size test out of the kernel's static data. */
 static uint8_t large[1050 * FS_BLOCK_SIZE];
 
+static int
+check_listed_file(const char *name, const struct FsStat *info, void *context) {
+    unsigned *next = context;
+    assert(name[0] == 'f' && name[1] == '0' + (int)(*next / 10));
+    assert(name[2] == '0' + (int)(*next % 10) && !name[3]);
+    assert(info->type == FS_INODE_FILE && info->size_bytes == 19);
+    (*next)++;
+    return 0;
+}
+
 /* Cross the first inode table and directory page boundaries. Give each
  * file distinct contents, then delete in creation order to leave holes. */
 static void
@@ -224,6 +234,8 @@ test_many_files(void) {
         assert(fs_write(name, 0, data + i, 19) == 19);
     }
     assert(fs_unmount() == 0 && fs_mount(ram) == 0);
+    unsigned next = 0;
+    assert(fs_list("/", check_listed_file, &next) == 0 && next == 70);
     for (unsigned i = 0; i < 70; i++) {
         char name[] = {'f', (char)('0' + i / 10), (char)('0' + i % 10), 0};
         assert(fs_read(name, 0, result, 20) == 19);

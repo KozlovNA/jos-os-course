@@ -10,9 +10,10 @@ OBJDIRS += kern kern/fs
 KERN_LDFLAGS := $(LDFLAGS) -T kern/kernel.ld -nostdlib
 
 FS_SRCFILES := kern/fs/block.c kern/fs/layout.c kern/fs/mkfs.c \
-               kern/fs/superblock.c kern/fs/bitmap.c kern/fs/inode.c kern/fs/file.c
+               kern/fs/superblock.c kern/fs/bitmap.c kern/fs/inode.c kern/fs/file.c \
+               kern/fs/directory.c
 FS_TESTFILES := kern/fs/block_test.c kern/fs/layout_test.c kern/fs/mkfs_test.c \
-                kern/fs/volume_test.c kern/fs/file_test.c
+                kern/fs/volume_test.c kern/fs/file_test.c kern/fs/directory_test.c
 
 # We snatch the use of a couple handy source files
 # from the lib directory, to avoid gratuitous code duplication.
@@ -23,6 +24,7 @@ KERN_SRCFILES := kern/bootstrap.S \
 			kern/dwarf.c \
 			kern/dwarf_lines.c \
 			kern/monitor.c \
+			kern/fs/commands.c \
 			kern/ramdisk.c \
 			$(FS_SRCFILES) \
 			kern/pmap.c \

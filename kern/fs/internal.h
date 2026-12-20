@@ -34,6 +34,8 @@ struct FsNode {
     uint32_t blocks[FS_DIRECT_COUNT + FS_INDIRECT_COUNT];
 };
 
+/* The returned node is valid until the next path lookup. */
+int fs_open_file(const char *path, struct FsNode **out);
 int fs_load_node(uint32_t number, struct FsNode *node);
 ssize_t fs_node_read(const struct FsNode *node, uint64_t offset, void *dst, size_t count);
 

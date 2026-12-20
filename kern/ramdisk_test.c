@@ -5,6 +5,7 @@
 #ifdef JOS_KERNEL
 #include <inc/assert.h>
 #include <inc/x86.h>
+#include <kern/monitor.h>
 #else
 #include <assert.h>
 #endif
@@ -120,6 +121,7 @@ ramdisk_test(void) {
     extern void fs_mkfs_test(void);
     extern void fs_volume_test(void);
     extern void fs_file_test(void);
+    extern void fs_directory_test(void);
 
     test_geometry();
     for (uint32_t size = 512; size <= 4096; size *= 2)
@@ -129,8 +131,13 @@ ramdisk_test(void) {
     fs_mkfs_test();
     fs_volume_test();
     fs_file_test();
+    fs_directory_test();
 #ifdef JOS_KERNEL
     cprintf("RAM disk tests passed\n");
+#ifdef FS_MONITOR_DEMO
+    /* Explicit interactive test boot. All test devices are detached. */
+    monitor(NULL);
+#endif
     outl(0xf4, 0x10);
 #endif
 }

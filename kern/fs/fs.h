@@ -20,16 +20,26 @@ struct FsStat {
     uint64_t size_bytes;
 };
 
-/* A single filename in the root, with an optional leading slash. */
-int fs_create(const char *name);
-int fs_stat(const char *name, struct FsStat *out);
-int fs_remove(const char *name);
-int fs_truncate(const char *name, uint64_t size);
+/* Absolute paths, or one name in the root. No empty components, "." or
+ * "..". Limits count bytes, excluding the terminating NUL. */
+#define FS_PATH_MAX 1023U
+
+int fs_create(const char *path);
+int fs_stat(const char *path, struct FsStat *out);
+int fs_remove(const char *path);
+int fs_mkdir(const char *path);
+int fs_rmdir(const char *path);
+int fs_truncate(const char *path, uint64_t size);
+
+/* Visit live entries in slot order. Arguments are valid only during the
+ * callback. Do not call back into the FS. Return zero or a negative error. */
+typedef int (*FsListVisitor)(const char *name, const struct FsStat *info, void *context);
+int fs_list(const char *path, FsListVisitor visit, void *context);
 
 /* Return the transferred byte count, or a negative error if no bytes
  * were transferred. Reads stop at EOF. Writes may start at most at EOF.
  * Use truncate to grow a file with zeroes. */
-ssize_t fs_read(const char *name, uint64_t offset, void *dst, size_t count);
-ssize_t fs_write(const char *name, uint64_t offset, const void *src, size_t count);
+ssize_t fs_read(const char *path, uint64_t offset, void *dst, size_t count);
+ssize_t fs_write(const char *path, uint64_t offset, const void *src, size_t count);
 
 #endif
