@@ -1,4 +1,4 @@
-The kozlov/driver branch adds a separate NVMe data disk to lab 6.
+Lab 6 supports a separate NVMe data disk.
 See docs/itask.md for setup, driver design and tests.
 Run "make qemu-nvme" for the monitor or "make test-nvme" for QEMU tests.
 
