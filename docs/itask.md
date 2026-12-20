@@ -1,4 +1,4 @@
-# PCI, NVMe и JOSFS в JOS, lab 6
+# PCI, NVMe и JOSFS в JOS
 
 ## Запуск
 
@@ -34,3 +34,5 @@ fs umount
   Вариант `make test-fs-nvme-kasan` включает KASAN и UBSan с Clang 18. Для загрузчика IA32 добавь `ARCHS=IA32`.
 - `make test-nvme` проверяет разные адреса PCI, очереди, IRQ и содержимое временных образов.
 - `make test-ramdisk-san test-nvme-san` проверяет JOSFS и драйвер под ASan и UBSan в Linux.
+
+![1797795565292](image/itask/1797795565292.png)
