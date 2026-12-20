@@ -122,6 +122,7 @@ ramdisk_test(void) {
     extern void fs_volume_test(void);
     extern void fs_file_test(void);
     extern void fs_directory_test(void);
+    extern void fs_stress_test(void);
 
     test_geometry();
     for (uint32_t size = 512; size <= 4096; size *= 2)
@@ -132,6 +133,7 @@ ramdisk_test(void) {
     fs_volume_test();
     fs_file_test();
     fs_directory_test();
+    fs_stress_test();
 #ifdef JOS_KERNEL
     cprintf("RAM disk tests passed\n");
 #ifdef FS_MONITOR_DEMO

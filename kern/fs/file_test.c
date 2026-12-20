@@ -162,27 +162,36 @@ test_short_io(void) {
 enum Edit {
     CREATE,
     APPEND,
+    GROW,
     SHRINK,
     REMOVE,
+    MKDIR,
+    RMDIR,
 };
 
 static ssize_t
-run_edit(enum Edit edit) {
+run_edit(enum Edit edit, const char *path) {
     switch (edit) {
-    case CREATE: return fs_create("x");
-    case APPEND: return fs_write("x", DIRECT_BYTES, data, 1);
-    case SHRINK: return fs_truncate("x", DIRECT_BYTES + 1);
-    case REMOVE: return fs_remove("x");
+    case CREATE: return fs_create(path);
+    case APPEND: return fs_write(path, DIRECT_BYTES, data, 1);
+    case GROW: return fs_truncate(path, TEST_BYTES);
+    case SHRINK: return fs_truncate(path, DIRECT_BYTES + 1);
+    case REMOVE: return fs_remove(path);
+    case MKDIR: return fs_mkdir(path);
+    case RMDIR: return fs_rmdir(path);
     }
     return -E_INVAL;
 }
 
 static void
-test_rollback(enum Edit edit, const struct BlockDevice *dev) {
-    if (edit != CREATE) {
-        assert(fs_create("x") == 0);
+test_rollback(enum Edit edit, const char *path, const struct BlockDevice *dev) {
+    if (edit == RMDIR) {
+        assert(fs_mkdir(path) == 0);
+    } else if (edit != CREATE && edit != MKDIR) {
+        assert(fs_create(path) == 0);
         size_t size = edit == APPEND ? DIRECT_BYTES : TEST_BYTES;
-        assert(fs_write("x", 0, data, size) == (ssize_t)size);
+        if (edit == GROW) size = DIRECT_BYTES - 1;
+        assert(fs_write(path, 0, data, size) == (ssize_t)size);
     }
     memcpy(saved, image, sizeof(saved));
     /* Retry the same edit, moving the fault one transfer further each
@@ -190,11 +199,15 @@ test_rollback(enum Edit edit, const struct BlockDevice *dev) {
     for (size_t step = 1; step <= 256; step++) {
         operation = 0;
         fail_at = step;
-        ssize_t rc = run_edit(edit);
+        ssize_t rc = run_edit(edit, path);
         fail_at = 0;
         if (rc >= 0) {
             assert(operation < step);
-            if (edit != REMOVE) assert(fs_remove("x") == 0);
+            assert(rc == (edit == APPEND ? 1 : 0));
+            if (edit == MKDIR)
+                assert(fs_rmdir(path) == 0);
+            else if (edit != REMOVE && edit != RMDIR)
+                assert(fs_remove(path) == 0);
             return;
         }
         assert(rc == -E_IO && !fs_volume.write_failed);
@@ -208,6 +221,21 @@ test_rollback(enum Edit edit, const struct BlockDevice *dev) {
         assert(fs_mount(dev) == 0);
     }
     assert(false);
+}
+
+static void
+test_nested_rollback(const struct BlockDevice *dev) {
+    assert(fs_mkdir("/a") == 0 && fs_mkdir("/a/b") == 0);
+    assert(fs_create("/a/x") == 0 && fs_write("/a/x", 0, "keep", 4) == 4);
+    /* Reuse a hole before another live entry. This forces an in-place
+     * directory edit instead of resizing the parent on every operation. */
+    assert(fs_create("/a/b/x") == 0 && fs_create("/a/b/last") == 0);
+    assert(fs_remove("/a/b/x") == 0);
+    for (enum Edit edit = CREATE; edit <= RMDIR; edit++)
+        test_rollback(edit, "/a/b/x", dev);
+    assert(fs_read("/a/x", 0, result, 4) == 4 && !memcmp(result, "keep", 4));
+    assert(fs_remove("/a/b/last") == 0 && fs_rmdir("/a/b") == 0);
+    assert(fs_remove("/a/x") == 0 && fs_rmdir("/a") == 0);
 }
 
 #ifndef JOS_KERNEL
@@ -283,7 +311,9 @@ fs_file_test(void) {
     assert(fs_mount(&dev) == 0);
     test_short_io();
     check_clean();
-    for (enum Edit edit = CREATE; edit <= REMOVE; edit++) test_rollback(edit, &dev);
+    for (enum Edit edit = CREATE; edit <= RMDIR; edit++)
+        test_rollback(edit, "x", &dev);
+    test_nested_rollback(&dev);
     assert(fs_unmount() == 0);
     ramdisk_detach();
 #ifndef JOS_KERNEL

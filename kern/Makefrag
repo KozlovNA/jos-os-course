@@ -13,7 +13,8 @@ FS_SRCFILES := kern/fs/block.c kern/fs/layout.c kern/fs/mkfs.c \
                kern/fs/superblock.c kern/fs/bitmap.c kern/fs/inode.c kern/fs/file.c \
                kern/fs/directory.c
 FS_TESTFILES := kern/fs/block_test.c kern/fs/layout_test.c kern/fs/mkfs_test.c \
-                kern/fs/volume_test.c kern/fs/file_test.c kern/fs/directory_test.c
+                kern/fs/volume_test.c kern/fs/file_test.c kern/fs/directory_test.c \
+                kern/fs/stress_test.c
 
 # We snatch the use of a couple handy source files
 # from the lib directory, to avoid gratuitous code duplication.
