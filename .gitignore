@@ -41,3 +41,4 @@
 .cache/clangd/
 /compile_commands.json
 __pycache__/
+/disks/*.raw

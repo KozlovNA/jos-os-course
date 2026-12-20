@@ -1,11 +1,23 @@
 # Документация QEMU по подключению NVMe и настройке пространств имён.
 # https://www.qemu.org/docs/master/system/devices/nvme.html
 # The EFI boot drive stays on ide.0. NVMe is a separate PCI function.
-NVME_SCRATCH := $(OBJDIR)/nvme.raw
+NVME_SCRATCH := disks/nvme.raw
+# Сохраняем старый образ даже если первым делом запустили make clean.
+.PHONY: preserve-nvme
+preserve-nvme:
+	@set -e; old="$(OBJDIR)/nvme.raw"; \
+	if test -f "$$old"; then \
+	    mkdir -p $(dir $(NVME_SCRATCH)); \
+	    mv -nT "$$old" "$(NVME_SCRATCH)"; \
+	    if test -f "$$old"; then \
+	        echo "Both NVMe images exist. Move $$old manually."; exit 1; \
+	    fi; \
+	fi
+clean: preserve-nvme
 NVME_MONITOR_IMAGE := $(or $(NVME_IMAGE),$(NVME_SCRATCH))
-$(NVME_SCRATCH):
+$(NVME_SCRATCH): | preserve-nvme
 	@mkdir -p $(@D)
-	truncate -s 16M $@
+	test -e $@ || truncate -s 16M $@
 
 ifeq ($(NVME_MONITOR),1)
 INIT_CFLAGS += -DNVME_MONITOR

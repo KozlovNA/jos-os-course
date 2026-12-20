@@ -16,7 +16,7 @@ fs umount
 ```
 
 Выход из QEMU - Ctrl+A, затем X. После перезапуска выполни `fs mount nvme` и `fs cat /docs/hello`.
-Команда `make clean` удаляет образ `obj/nvme.raw`. Для постоянного хранения укажи
+Образ `disks/nvme.raw` сохраняется после `make clean`. Старый `obj/nvme.raw` переносится автоматически. Для другого диска укажи
 `NVME_IMAGE` с путём к отдельному raw-образу вне `obj`.
 
 ## Устройство
