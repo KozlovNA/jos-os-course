@@ -1,6 +1,6 @@
-Lab 6 supports a separate NVMe data disk.
+Lab 6 supports PCI discovery and JOSFS on a separate NVMe data disk.
 See docs/itask.md for setup, driver design and tests.
-Run "make qemu-nvme" for the monitor or "make test-nvme" for QEMU tests.
+Run "make qemu-nvme" for the monitor or "make test-fs-nvme" for a persistence test.
 
 This branch contains vastly improved kernel memory
 subsystem with following new features:
