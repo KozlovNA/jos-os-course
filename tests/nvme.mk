@@ -53,3 +53,8 @@ test-nvme-san:
 	@set -e; for scenario in read max metadata not-ready timeout error cid; do \
 	    $(OBJDIR)/tests/nvme_host $$scenario; echo "NVMe $$scenario passed"; \
 	done
+
+# Каждая проверка создаёт временный диск и повторно запускает QEMU с тем же образом.
+.PHONY: test-fs-nvme test-fs-nvme-kasan
+test-fs-nvme test-fs-nvme-kasan: $(JOS_LOADER)
+	python3 tests/fs/nvme.py --arch $(or $(ARCHS),X64) $(if $(filter test-fs-nvme-kasan,$@),--kasan)
