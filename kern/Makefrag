@@ -18,6 +18,7 @@ KERN_SRCFILES := kern/bootstrap.S \
 			kern/dwarf.c \
 			kern/dwarf_lines.c \
 			kern/monitor.c \
+			kern/ramdisk.c \
 			kern/pmap.c \
 			kern/env.c \
 			kern/kclock.c \
@@ -36,6 +37,11 @@ KERN_SRCFILES := kern/bootstrap.S \
 			kern/uefi.c \
 			kern/uefiasm.S \
 			kern/spinlock.c
+
+ifeq ($(RAMDISK_TEST),1)
+KERN_SRCFILES += kern/ramdisk_test.c
+INIT_CFLAGS += -DRAMDISK_TEST
+endif
 
 ifeq ($(CONFIG_KSPACE),y)
 KERN_SRCFILES += kern/alloc.c
