@@ -117,12 +117,16 @@ void
 ramdisk_test(void) {
     extern void fs_block_test(void);
     extern void fs_layout_test(void);
+    extern void fs_mkfs_test(void);
+    extern void fs_volume_test(void);
 
     test_geometry();
     for (uint32_t size = 512; size <= 4096; size *= 2)
         test_io(size);
     fs_block_test();
     fs_layout_test();
+    fs_mkfs_test();
+    fs_volume_test();
 #ifdef JOS_KERNEL
     cprintf("RAM disk tests passed\n");
     outl(0xf4, 0x10);

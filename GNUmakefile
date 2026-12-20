@@ -349,8 +349,7 @@ test-ramdisk test-ramdisk-san:
 	@mkdir -p $(OBJDIR)/tests
 	$(NCC) -std=gnu11 -O1 -g -Wall -Wextra -Werror -fno-omit-frame-pointer -no-pie \
 	    $(RAMDISK_SAN) -I. kern/ramdisk.c kern/ramdisk_test.c \
-	    kern/fs/block.c kern/fs/block_test.c kern/fs/layout.c kern/fs/layout_test.c \
-	    -o $(OBJDIR)/tests/$@
+	    $(FS_SRCFILES) $(FS_TESTFILES) -o $(OBJDIR)/tests/$@
 	$(OBJDIR)/tests/$@
 	@echo "RAM disk tests passed"
 
