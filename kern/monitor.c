@@ -12,6 +12,7 @@
 #include <kern/pci.h>
 #include <kern/console.h>
 #include <kern/monitor.h>
+#include <kern/fs/commands.h>
 #include <kern/kclock.h>
 #include <kern/kdebug.h>
 #include <kern/tsc.h>
@@ -111,6 +112,7 @@ static struct Command commands[] = {
         {"pci", "List PCI functions and their class codes", mon_pci},
         {"nvme", "Show controller status or read a sector with nvme <LBA>", mon_nvme},
         {"memory", "Display free physical memory by class", mon_memory},
+        {"fs", "JOSFS commands on RAM disk or NVMe (fs help)", mon_fs},
 };
 #define NCOMMANDS (sizeof(commands) / sizeof(commands[0]))
 

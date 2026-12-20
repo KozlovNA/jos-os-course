@@ -344,6 +344,26 @@ grade:
 
 # For test runs
 
+.PHONY: test-ramdisk test-ramdisk-san test-ramdisk-qemu
+test-ramdisk-san: RAMDISK_SAN := -fsanitize=address,undefined -fno-sanitize-recover=all
+test-ramdisk test-ramdisk-san:
+	@mkdir -p $(OBJDIR)/tests
+	$(NCC) -std=gnu11 -O1 -g -Wall -Wextra -Werror -fno-omit-frame-pointer -no-pie \
+	    $(RAMDISK_SAN) -I. kern/ramdisk.c kern/ramdisk_test.c \
+	    $(FS_SRCFILES) $(FS_TESTFILES) -o $(OBJDIR)/tests/$@
+	$(OBJDIR)/tests/$@
+	@echo "RAM disk tests passed"
+
+# Boot only the EFI volume. isa-debug-exit returns (value << 1) | 1.
+test-ramdisk-qemu:
+	$(MAKE) RAMDISK_TEST=1 $(IMAGES)
+	@TMPDIR="$(abspath $(OBJDIR))" timeout 30s $(QEMU) -display none -serial stdio -no-reboot \
+	    -M q35 -m 512M -cpu Nehalem -bios $(OVMF_FIRMWARE) \
+	    -drive format=raw,file=fat:$(JOS_ESP),snapshot=on \
+	    -device isa-debug-exit,iobase=0xf4,iosize=4 2>&1 | tee $(OBJDIR)/ramdisk.log; \
+	    test "$${PIPESTATUS[*]}" = "33 0"
+	@! grep -E 'UBSAN:|KASAN:|kernel panic' $(OBJDIR)/ramdisk.log
+
 prep-%:
 	$(V)$(MAKE) "INIT_CFLAGS=${INIT_CFLAGS} -DTEST=`case $* in *_*) echo $*;; *) echo user_$*;; esac`" $(IMAGES)
 

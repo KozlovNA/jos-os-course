@@ -145,6 +145,11 @@ i386_init(void) {
     /* Lab 6 memory management initialization functions */
     init_memory();
 
+#ifdef RAMDISK_TEST
+    extern void ramdisk_test(void);
+    ramdisk_test();
+#endif
+
     pic_init();
     trap_init();
     timers_init();
