@@ -92,6 +92,19 @@ fs_free_block(uint32_t block) {
     return flip_bit(sb->block_bitmap, block);
 }
 
+/* Undo a release during a serialized shrink. No other operation could
+ * have reused this block. Its previous data must survive the rollback. */
+int
+fs_reclaim_block(uint32_t block) {
+    const struct FsSuperblock *sb = &fs_volume.sb;
+    if (block < sb->data.start || block >= sb->block_count) return -E_INVAL;
+    uint32_t page = sb->block_bitmap.start + block / FS_BITS_PER_BLOCK;
+    int rc = fs_block_read(fs_volume.dev, page, map);
+    if (rc < 0) return rc;
+    if (fs_bit_set(map, block)) return -E_INVAL;
+    return flip_bit(sb->block_bitmap, block);
+}
+
 /* Both a free slot and an allocated empty inode have zero size and links.
  * Save the old slot until the table and bitmap have both been written. */
 static int

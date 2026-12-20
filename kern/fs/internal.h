@@ -25,5 +25,22 @@ int fs_alloc_block(uint32_t *out);
 int fs_free_block(uint32_t block);
 int fs_alloc_inode(enum FsInodeType type, uint32_t *out);
 int fs_free_inode(uint32_t number);
+int fs_reclaim_block(uint32_t block);
+
+/* A checked inode and its logical-to-physical mapping. Keep off the stack. */
+struct FsNode {
+    uint32_t number;
+    struct FsInode inode;
+    uint32_t blocks[FS_DIRECT_COUNT + FS_INDIRECT_COUNT];
+};
+
+int fs_load_node(uint32_t number, struct FsNode *node);
+ssize_t fs_node_read(const struct FsNode *node, uint64_t offset, void *dst, size_t count);
+
+/* Serialized, non-nesting edits. Discard in-memory nodes after rollback. */
+int fs_begin_edit(void);
+int fs_end_edit(int result);
+int fs_node_resize(struct FsNode *node, uint64_t size);
+int fs_node_write_chunk(struct FsNode *node, uint64_t offset, const void *src, size_t count);
 
 #endif

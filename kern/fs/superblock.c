@@ -4,7 +4,7 @@
 
 struct FsVolume fs_volume;
 
-/* Scratch space for a single serialized mount, independent of disk size. */
+/* Shared by mount and serialized inode lookups. */
 static uint8_t inode_map[FS_BLOCK_SIZE], block_map[FS_BLOCK_SIZE];
 static struct FsInode inodes[FS_INODES_PER_BLOCK];
 static uint32_t links[FS_DIRECT_COUNT + FS_INDIRECT_COUNT];
@@ -21,7 +21,7 @@ read_map(const struct BlockDevice *dev, uint32_t page, uint8_t *map,
     return 0;
 }
 
-/* The cached page number belongs to this mount attempt only. */
+/* The cached page number belongs to this validation pass only. */
 static int
 check_link(const struct FsVolume *vol, uint32_t block, uint32_t *cached_page) {
     const struct FsSuperblock *sb = &vol->sb;
@@ -36,7 +36,7 @@ check_link(const struct FsVolume *vol, uint32_t block, uint32_t *cached_page) {
 }
 
 static int
-check_inode(const struct FsVolume *vol, const struct FsInode *inode, uint32_t *cached_page) {
+check_inode(const struct FsVolume *vol, const struct FsInode *inode, uint32_t *cached_page, uint32_t *blocks) {
     if (inode->type != FS_INODE_DIR && inode->type != FS_INODE_FILE) return -E_INVAL;
     if (inode->type == FS_INODE_DIR && inode->size_bytes % sizeof(struct FsDirEntry)) return -E_INVAL;
     if (inode->size_bytes > FS_MAX_FILE_SIZE) return -E_INVAL;
@@ -44,26 +44,44 @@ check_inode(const struct FsVolume *vol, const struct FsInode *inode, uint32_t *c
     /* V1 stores dense files. Every link past EOF must be zero. */
     uint32_t count = (uint32_t)CEILDIV(inode->size_bytes, FS_BLOCK_SIZE);
     uint32_t capacity = FS_DIRECT_COUNT;
-    memcpy(links, inode->direct, sizeof(inode->direct));
+    memcpy(blocks, inode->direct, sizeof(inode->direct));
     if (count > FS_DIRECT_COUNT) {
         int rc = check_link(vol, inode->indirect, cached_page);
         if (rc < 0) return rc;
-        rc = fs_block_read(vol->dev, inode->indirect, links + FS_DIRECT_COUNT);
+        rc = fs_block_read(vol->dev, inode->indirect, blocks + FS_DIRECT_COUNT);
         if (rc < 0) return rc;
         capacity += FS_INDIRECT_COUNT;
     } else if (inode->indirect) {
         return -E_INVAL;
     }
     for (uint32_t i = 0; i < count; i++) {
-        if (links[i] == inode->indirect) return -E_INVAL;
-        int rc = check_link(vol, links[i], cached_page);
+        if (blocks[i] == inode->indirect) return -E_INVAL;
+        int rc = check_link(vol, blocks[i], cached_page);
         if (rc < 0) return rc;
         for (uint32_t j = 0; j < i; j++)
-            if (links[i] == links[j]) return -E_INVAL;
+            if (blocks[i] == blocks[j]) return -E_INVAL;
     }
     for (uint32_t i = count; i < capacity; i++)
-        if (links[i]) return -E_INVAL;
+        if (blocks[i]) return -E_INVAL;
     return 0;
+}
+
+int
+fs_load_node(uint32_t number, struct FsNode *node) {
+    const struct FsSuperblock *sb = &fs_volume.sb;
+    if (!fs_volume.dev) return -E_NO_ENT;
+    if (!number || number >= sb->inode_count) return -E_INVAL;
+    uint32_t page = sb->inode_bitmap.start + number / FS_BITS_PER_BLOCK;
+    int rc = fs_block_read(fs_volume.dev, page, inode_map);
+    if (rc < 0) return rc;
+    if (!fs_bit_set(inode_map, number)) return -E_INVAL;
+    page = sb->inode_table.start + number / FS_INODES_PER_BLOCK;
+    rc = fs_block_read(fs_volume.dev, page, inodes);
+    if (rc < 0) return rc;
+    node->number = number;
+    node->inode = inodes[number % FS_INODES_PER_BLOCK];
+    uint32_t cached_page = 0;
+    return check_inode(&fs_volume, &node->inode, &cached_page, node->blocks);
 }
 
 static int
@@ -97,7 +115,7 @@ check_metadata(const struct FsVolume *vol) {
                 continue;
             }
             if (number == FS_ROOT_INODE && inodes[j].type != FS_INODE_DIR) return -E_INVAL;
-            rc = check_inode(vol, &inodes[j], &cached_page);
+            rc = check_inode(vol, &inodes[j], &cached_page, links);
             if (rc < 0) return rc;
         }
     }
