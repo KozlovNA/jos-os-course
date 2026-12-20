@@ -7,9 +7,9 @@
  * https://nvmexpress.org/wp-content/uploads/NVM-Express-1_4b-2020.09.21-Ratified.pdf#page=42 */
 /* Раскладка регистров и записей очередей по NVMe 1.4 для x86. */
 #define NVME_PAGE_SIZE        4096
-/* Размер минус один занимает 12 бит в AQA и 16 бит в поле QSIZE очередей ввода-вывода. */
-#define NVME_ADMIN_MAX_DEPTH  (1U << 12)
-#define NVME_IO_MAX_DEPTH     (1U << 16)
+/* На каждую очередь выделяем одну страницу. Глубину пары ограничивает SQ,
+ * так как команда занимает 64 байта, а ответ только 16. */
+#define NVME_QUEUE_DEPTH (NVME_PAGE_SIZE / sizeof(struct NvmeCommand))
 #define NVME_ADMIN_QID        0
 #define NVME_IO_QID           1
 /* Смещения считаем от начала MMIO. Слева старшие биты, справа младшие.
@@ -66,7 +66,7 @@
  * AQA (+0x24) задаёт размеры двух административных очередей.
  * [31:28 ...][27:16 ACQS][15:12 ...][11:0 ASQS]
  * ACQS = глубина CQ - 1, ASQS = глубина SQ - 1.
- * Для двух очередей по 2048 записей получаем AQA = 0x07ff07ff.
+ * Для двух очередей по 64 записи получаем AQA = 0x003f003f.
  * ASQ (+0x28) и ACQ (+0x30) хранят физические адреса начала очередей.
  * [63:12 номер страницы][11:0 нули при выравнивании на 4 КиБ]
  * Doorbell (с +0x1000). Для каждой пары очередей есть два регистра.
@@ -119,10 +119,10 @@ struct NvmeControllerInfo {
 /* Каждая очередь занимает непрерывную область с выравниванием по странице.
  * Команды используют общую страницу data, поэтому для данных хватает одного адреса PRP1. */
 struct NvmeDma {
-    _Alignas(NVME_PAGE_SIZE) struct NvmeCommand admin_sq[NVME_ADMIN_MAX_DEPTH];
-    _Alignas(NVME_PAGE_SIZE) struct NvmeCompletion admin_cq[NVME_ADMIN_MAX_DEPTH];
-    _Alignas(NVME_PAGE_SIZE) struct NvmeCommand io_sq[NVME_IO_MAX_DEPTH];
-    _Alignas(NVME_PAGE_SIZE) struct NvmeCompletion io_cq[NVME_IO_MAX_DEPTH];
+    _Alignas(NVME_PAGE_SIZE) struct NvmeCommand admin_sq[NVME_QUEUE_DEPTH];
+    _Alignas(NVME_PAGE_SIZE) struct NvmeCompletion admin_cq[NVME_QUEUE_DEPTH];
+    _Alignas(NVME_PAGE_SIZE) struct NvmeCommand io_sq[NVME_QUEUE_DEPTH];
+    _Alignas(NVME_PAGE_SIZE) struct NvmeCompletion io_cq[NVME_QUEUE_DEPTH];
     _Alignas(NVME_PAGE_SIZE) union {
         uint8_t bytes[NVME_PAGE_SIZE];
         struct NvmeNamespace ns;
@@ -137,6 +137,7 @@ _Static_assert(sizeof(struct NvmeCommand) == 64, "submission entry");
 _Static_assert(sizeof(struct NvmeCompletion) == 16, "completion entry");
 _Static_assert(offsetof(struct NvmeNamespace, formats) == 128, "LBAF offset");
 _Static_assert(offsetof(struct NvmeControllerInfo, namespaces) == 516, "NN offset");
+_Static_assert(sizeof(struct NvmeDma) == 5 * NVME_PAGE_SIZE, "DMA page budget");
 _Static_assert(offsetof(struct NvmeDma, data) % NVME_PAGE_SIZE == 0, "DMA data alignment");
 
 int nvme_start(volatile struct NvmeRegisters *regs, uint8_t irq,

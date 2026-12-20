@@ -131,9 +131,9 @@ main(int argc, char **argv) {
     assert(argc == 2);
     scenario = argv[1];
     assert(nvme_start(&regs, 5, &dma, DMA_PA, &dev) == -E_NO_SYS);
-    io_depth = !strcmp(scenario, "max") ? 65536 : 7;
-    admin_depth = io_depth > 4096 ? 4096 : io_depth;
-    regs.cap = NVME_CAP_NVM | (1ULL << 32) | (io_depth - 1);
+    unsigned limit = !strcmp(scenario, "max") ? 65536 : 7;
+    admin_depth = io_depth = limit > 64 ? 64 : limit;
+    regs.cap = NVME_CAP_NVM | (1ULL << 32) | (limit - 1);
     int rc = nvme_start(&regs, 5, &dma, DMA_PA, &dev);
     if (!strcmp(scenario, "empty")) {
         assert(rc == -E_NO_ENT && !dev && !regs.cc);

@@ -300,13 +300,12 @@ nvme_start(volatile struct NvmeRegisters *regs, uint8_t irq,
     int rc = disable_controller();
     if (rc < 0) return rc;
     memset(dma, 0, sizeof(*dma));
-    /* MQES хранит максимум минус один. Для Admin есть ещё предел поля AQA в 12 бит. */
-    uint32_t io_depth = NVME_CAP_MQES(cap) + 1U;
-    uint32_t admin_depth = MIN(io_depth, NVME_ADMIN_MAX_DEPTH);
-    init_queue(&disk.admin, NVME_ADMIN_QID, dma->admin_sq, dma->admin_cq, stride, admin_depth);
-    init_queue(&disk.io, NVME_IO_QID, dma->io_sq, dma->io_cq, stride, io_depth);
+    /* MQES хранит максимум минус один. Обе пары должны помещаться в DMA. */
+    uint32_t depth = MIN(NVME_CAP_MQES(cap) + 1U, (uint32_t)NVME_QUEUE_DEPTH);
+    init_queue(&disk.admin, NVME_ADMIN_QID, dma->admin_sq, dma->admin_cq, stride, depth);
+    init_queue(&disk.io, NVME_IO_QID, dma->io_sq, dma->io_cq, stride, depth);
     /* Размеры и физические адреса административных очередей задаём до включения. */
-    regs->aqa = ((admin_depth - 1) << 16) | (admin_depth - 1);
+    regs->aqa = ((depth - 1) << 16) | (depth - 1);
     regs->asq = dma_pa + offsetof(struct NvmeDma, admin_sq);
     regs->acq = dma_pa + offsetof(struct NvmeDma, admin_cq);
     regs->cc = NVME_CC_SQ_64 | NVME_CC_CQ_16 | NVME_CC_ENABLE;
