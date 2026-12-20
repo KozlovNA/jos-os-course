@@ -29,8 +29,8 @@ timer_thdlr:
 
 #endif
 
-/* The boot stack may itself be interrupted during NVMe initialization. Preserve
- * the hardware frame in place and return without entering the scheduler. */
+/* Вход по IRQ диска. Сохраняем регистры, вызываем обработчик на C
+ * и через iretq возвращаемся к прерванному коду без вызова планировщика. */
 .globl nvme_thdlr
 .type nvme_thdlr, @function
 nvme_thdlr:

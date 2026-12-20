@@ -1,3 +1,5 @@
+# Документация QEMU по подключению NVMe и настройке пространств имён.
+# https://www.qemu.org/docs/master/system/devices/nvme.html
 # The EFI boot drive stays on ide.0. NVMe is a separate PCI function.
 NVME_SCRATCH := $(OBJDIR)/nvme.raw
 NVME_MONITOR_IMAGE := $(or $(NVME_IMAGE),$(NVME_SCRATCH))
@@ -48,6 +50,6 @@ test-nvme-san:
 	$(NCC) -std=gnu11 -g -O1 -Wall -Werror -fno-omit-frame-pointer -no-pie \
 	    -fsanitize=address,undefined -fno-sanitize-recover=all -DJOS_KERNEL -I. \
 	    kern/nvme.c tests/nvme_host.c -o $(OBJDIR)/tests/nvme_host
-	@set -e; for scenario in read metadata not-ready timeout error cid; do \
+	@set -e; for scenario in read max metadata not-ready timeout error cid; do \
 	    $(OBJDIR)/tests/nvme_host $$scenario; echo "NVMe $$scenario passed"; \
 	done

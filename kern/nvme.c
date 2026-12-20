@@ -5,15 +5,17 @@
 #include <kern/picirq.h>
 #include <kern/tsc.h>
 
+/* SQ хранит команды ядра, CQ хранит ответы контроллера. */
 struct NvmeQueue {
     struct NvmeCommand *sq;
     volatile struct NvmeCompletion *cq;
     volatile uint32_t *sq_tail, *cq_head;
-    uint16_t id, tail, head;
+    uint16_t id;
+    uint32_t depth, tail, head;
     bool phase;
 };
 
-/* One command in flight across both queues, including during boot. */
+/* Общий буфер DMA допускает только одну активную команду на обе пары очередей. */
 static struct {
     volatile struct NvmeRegisters *regs;
     struct NvmeDma *dma;
@@ -32,40 +34,50 @@ static struct {
 
 static struct BlockDevice device;
 
+/* Связывает пару очередей с памятью и регистрами уведомления контроллера. */
 static void
 init_queue(struct NvmeQueue *q, uint16_t id, struct NvmeCommand *sq,
-           struct NvmeCompletion *cq, unsigned stride) {
+           struct NvmeCompletion *cq, unsigned stride, uint32_t depth) {
     *q = (struct NvmeQueue){
             .id = id,
+            .depth = depth,
             .sq = sq,
             .cq = cq,
+            /* На каждую пару идут два регистра doorbell с шагом stride. */
             .sq_tail = &disk.regs->doorbells[(2 * id) * stride],
             .cq_head = &disk.regs->doorbells[(2 * id + 1) * stride],
-            .phase = true, /* A zeroed CQ has the opposite phase. */
+            .phase = true, /* Изначально CQ заполнена нулями, первую запись ждём с фазой 1. */
     };
 }
 
+/* NVMe 1.4b, раздел 4.6. Формат ответа, идентификатор команды и бит фазы.
+ * https://nvmexpress.org/wp-content/uploads/NVM-Express-1_4b-2020.09.21-Ratified.pdf#page=77 */
+/* Забирает готовый ответ из CQ и сообщает ожидающей функции submit(), что команда завершилась. */
 void
 nvme_handle_irq(void) {
     struct NvmeQueue *q = disk.active;
     if (!q) return;
     volatile struct NvmeCompletion *entry = &q->cq[q->head];
-    /* INTx may be shared. Only consume a newly posted completion. */
+
+    /* Линия IRQ может быть общей. Старая фаза означает, что нового ответа пока нет. */
     if ((entry->status & NVME_CQE_PHASE) != q->phase) return;
     __atomic_thread_fence(__ATOMIC_ACQUIRE);
     disk.last = *entry;
-    if (++q->head == NVME_DEPTH) {
+    if (++q->head == q->depth) {
         q->head = 0;
+        /* После полного оборота отличаем новые записи от оставшихся в памяти старых. */
         q->phase = !q->phase;
     }
     disk.active = NULL;
-    /* Release this CQ entry and deassert INTx before the PIC EOI. */
+
     __atomic_thread_fence(__ATOMIC_RELEASE);
+    /* Сообщаем контроллеру, что запись прочитана и её можно использовать снова. */
     *q->cq_head = q->head;
     disk.interrupts++;
     disk.done = true;
 }
 
+/* Запрещает новые запросы и ждёт, пока контроллер сбросит бит готовности. */
 static int
 disable_controller(void) {
     disk.online = false;
@@ -74,23 +86,29 @@ disable_controller(void) {
     return nvme_wait_ready(disk.regs, false, disk.ready_ticks);
 }
 
+/* NVMe 1.4b, разделы 4.1 и 4.2. Кольцевые очереди SQ и CQ, поля команды.
+ * https://nvmexpress.org/wp-content/uploads/NVM-Express-1_4b-2020.09.21-Ratified.pdf#page=63 */
+/* Отправляет одну команду в SQ, ждёт прерывания и проверяет результат из CQ. */
 static int
 submit(struct NvmeQueue *q, struct NvmeCommand cmd) {
     if (disk.regs->csts & NVME_CSTS_FATAL) return -E_IO;
     disk.cid = (uint16_t)(disk.cid + 1U);
     cmd.cid = disk.cid;
     q->sq[q->tail] = cmd;
-    q->tail = (uint16_t)((q->tail + 1) % NVME_DEPTH);
+    q->tail = (uint16_t)((q->tail + 1) % q->depth);
     disk.done = false;
     disk.active = q;
-    /* Make the command and PRP data visible before ringing the doorbell. */
+
     __atomic_thread_fence(__ATOMIC_RELEASE);
+    /* Запись в doorbell уведомляет контроллер, когда команда и данные уже в памяти. */
     *q->sq_tail = q->tail;
+    /* На время ожидания обработчик IRQ может прервать этот код и выставить disk.done. */
     if (!pic_wait_irq(disk.irq, &disk.done, disk.command_ticks)) {
         disk.active = NULL;
         return -E_TIMEOUT;
     }
     __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    /* Сверяем номер очереди, идентификатор команды и статус выполнения. */
     if (disk.last.sq_id != q->id || disk.last.cid != cmd.cid ||
         disk.last.sq_head != q->tail || (disk.last.status & NVME_CQE_STATUS_MASK) ||
         (disk.regs->csts & NVME_CSTS_FATAL))
@@ -98,6 +116,9 @@ submit(struct NvmeQueue *q, struct NvmeCommand cmd) {
     return 0;
 }
 
+/* NVMe 1.4b, раздел 5.15. Ответы Identify Controller и Identify Namespace.
+ * https://nvmexpress.org/wp-content/uploads/NVM-Express-1_4b-2020.09.21-Ratified.pdf#page=161 */
+/* Запрашивает описание контроллера или пространства имён в общей странице DMA. */
 static int
 identify(uint32_t selector, uint32_t nsid) {
     memset(&disk.dma->data, 0, sizeof(disk.dma->data));
@@ -109,12 +130,14 @@ identify(uint32_t selector, uint32_t nsid) {
                                });
 }
 
+/* Проверяет формат записей очередей и определяет размер и количество секторов. */
 static int
 read_geometry(void) {
     int rc = identify(NVME_IDENTIFY_CONTROLLER, 0);
     if (rc < 0) return rc;
     const struct NvmeControllerInfo *info = &disk.dma->data.controller;
     if (!info->namespaces) return -E_NO_ENT;
+    /* Размеры заданы степенями двойки. SQ занимает 2^6 байт на запись, CQ - 2^4. */
     if ((info->sq_entry_size & 0xf) != 6 || (info->cq_entry_size & 0xf) != 4)
         return -E_NO_SYS;
 
@@ -122,8 +145,8 @@ read_geometry(void) {
     if (rc < 0) return rc;
     const struct NvmeNamespace *ns = &disk.dma->data.ns;
     if (!ns->size || !ns->capacity) return -E_NO_ENT;
-    /* The first 16 formats cover the 1.4 layout. Reject extended indices
-     * and metadata instead of silently transferring the wrong block size. */
+
+    /* Поддерживаем первые 16 форматов без дополнительных метаданных. */
     unsigned index = ns->format & 0xf;
     if ((ns->format & 0x60) || index > ns->last_format || ns->formats[index].metadata_size)
         return -E_NO_SYS;
@@ -134,16 +157,20 @@ read_geometry(void) {
     return 0;
 }
 
+/* NVMe 1.4b, разделы 5.3 и 5.4. Создание CQ и SQ для ввода-вывода.
+ * https://nvmexpress.org/wp-content/uploads/NVM-Express-1_4b-2020.09.21-Ratified.pdf#page=101 */
+/* Создаёт очередь ответов CQ, затем очередь команд SQ со ссылкой на эту CQ. */
 static int
 create_io_queues(void) {
-    /* Request one pair. The Number of Queues fields are zero-based. */
+    /* Ноль в каждом поле Number of Queues означает одну очередь. */
     int rc = submit(&disk.admin, (struct NvmeCommand){
                                          .opcode = NVME_ADMIN_SET_FEATURES,
                                          .cdw10 = NVME_FEATURE_QUEUE_COUNT,
                                          .cdw11 = 0,
                                  });
     if (rc < 0) return rc;
-    uint32_t size_and_id = ((NVME_DEPTH - 1) << 16) | NVME_IO_QID;
+    /* Старшие 16 бит хранят глубину минус один, младшие - номер очереди. */
+    uint32_t size_and_id = ((disk.io.depth - 1) << 16) | NVME_IO_QID;
     rc = submit(&disk.admin, (struct NvmeCommand){
                                      .opcode = NVME_ADMIN_CREATE_CQ,
                                      .prp1 = disk.dma_pa + offsetof(struct NvmeDma, io_cq),
@@ -159,30 +186,36 @@ create_io_queues(void) {
                                });
 }
 
+/* NVMe 1.4b, разделы 6.8, 6.9 и 6.15. Команды Flush, Read и Write.
+ * https://nvmexpress.org/wp-content/uploads/NVM-Express-1_4b-2020.09.21-Ratified.pdf#page=260 */
+/* Отправляет одну команду чтения, записи или сброса кеша. */
 static int
 io_command(uint8_t opcode, uint64_t lba, uint32_t count) {
     struct NvmeCommand cmd = {.opcode = opcode, .nsid = disk.nsid};
     if (opcode != NVME_IO_FLUSH) {
+        /* PRP1 содержит физический адрес буфера. Номер сектора делим на два слова. */
         cmd.prp1 = disk.dma_pa + offsetof(struct NvmeDma, data);
         cmd.cdw10 = (uint32_t)lba;
         cmd.cdw11 = (uint32_t)(lba >> 32);
-        cmd.cdw12 = count - 1;
+        cmd.cdw12 = count - 1; /* Ноль означает передачу одного сектора. */
     }
     int rc = submit(&disk.io, cmd);
     if (rc < 0) {
         cprintf("NVMe opcode=%02x LBA=%lu failed (%i)\n", opcode, lba, rc);
         nvme_dump();
-        /* Keep private DMA pages reserved even if reset times out. */
+
         disable_controller();
     }
     return rc;
 }
 
+/* Разбивает запрос на части по одной странице DMA и копирует данные в нужную сторону. */
 static int
 transfer(uint64_t lba, size_t count, void *dst, const void *src) {
     if ((!dst && !src) || !count || lba >= device.sector_count ||
         count > device.sector_count - lba || count > SIZE_MAX / device.sector_size)
         return -E_INVAL;
+    /* Атомарно занимаем диск. Если он занят, сразу возвращаем ошибку. */
     if (xchg(&disk.busy, 1)) return -E_BUSY;
 
     uint8_t *output = dst;
@@ -208,24 +241,31 @@ transfer(uint64_t lba, size_t count, void *dst, const void *src) {
     return rc;
 }
 
+/* Читает count секторов начиная с номера lba в буфер вызывающего кода. */
 static int
 nvme_read(uint64_t lba, size_t count, void *buffer) {
     return transfer(lba, count, buffer, NULL);
 }
 
+/* Записывает count секторов из буфера начиная с номера lba. */
 static int
 nvme_write(uint64_t lba, size_t count, const void *buffer) {
     return transfer(lba, count, NULL, buffer);
 }
 
+/* Просит контроллер сохранить данные из энергозависимого кеша на носитель. */
 static int
 nvme_flush(void) {
+    /* Атомарно занимаем диск. Если он занят, сразу возвращаем ошибку. */
     if (xchg(&disk.busy, 1)) return -E_BUSY;
     int rc = disk.online ? io_command(NVME_IO_FLUSH, 0, 0) : -E_IO;
     __atomic_store_n(&disk.busy, 0, __ATOMIC_RELEASE);
     return rc;
 }
 
+/* NVMe 1.4b, раздел 7.6. Порядок запуска и остановки контроллера.
+ * https://nvmexpress.org/wp-content/uploads/NVM-Express-1_4b-2020.09.21-Ratified.pdf#page=297 */
+/* Запускает контроллер и при успехе возвращает через out интерфейс блочного устройства. */
 int
 nvme_start(volatile struct NvmeRegisters *regs, uint8_t irq, uint32_t nsid,
            struct NvmeDma *dma, physaddr_t dma_pa, const struct BlockDevice **out) {
@@ -234,9 +274,10 @@ nvme_start(volatile struct NvmeRegisters *regs, uint8_t irq, uint32_t nsid,
     if (dma_pa & (NVME_PAGE_SIZE - 1)) return -E_INVAL;
     uint64_t cap = regs->cap;
     if (!(cap & NVME_CAP_NVM) || NVME_CAP_MPSMIN(cap) != 0 ||
-        NVME_CAP_MQES(cap) < NVME_DEPTH - 1)
+        NVME_CAP_MQES(cap) == 0)
         return -E_NO_SYS;
-    /* Doorbell stride is expressed in units of 32-bit registers. */
+
+    /* CAP задаёт расстояние между соседними doorbell в степенях двойки по 4 байта. */
     unsigned stride = 1U << NVME_CAP_STRIDE(cap);
     if ((2 * NVME_IO_QID + 1) * stride >= NVME_PAGE_SIZE / sizeof(uint32_t))
         return -E_NO_SYS;
@@ -253,15 +294,19 @@ nvme_start(volatile struct NvmeRegisters *regs, uint8_t irq, uint32_t nsid,
     int rc = disable_controller();
     if (rc < 0) return rc;
     memset(dma, 0, sizeof(*dma));
-    init_queue(&disk.admin, NVME_ADMIN_QID, dma->admin_sq, dma->admin_cq, stride);
-    init_queue(&disk.io, NVME_IO_QID, dma->io_sq, dma->io_cq, stride);
-    regs->aqa = ((NVME_DEPTH - 1) << 16) | (NVME_DEPTH - 1);
+    /* MQES хранит максимум минус один. Для Admin есть ещё предел поля AQA в 12 бит. */
+    uint32_t io_depth = NVME_CAP_MQES(cap) + 1U;
+    uint32_t admin_depth = MIN(io_depth, NVME_ADMIN_MAX_DEPTH);
+    init_queue(&disk.admin, NVME_ADMIN_QID, dma->admin_sq, dma->admin_cq, stride, admin_depth);
+    init_queue(&disk.io, NVME_IO_QID, dma->io_sq, dma->io_cq, stride, io_depth);
+    /* Размеры и физические адреса административных очередей задаём до включения. */
+    regs->aqa = ((admin_depth - 1) << 16) | (admin_depth - 1);
     regs->asq = dma_pa + offsetof(struct NvmeDma, admin_sq);
     regs->acq = dma_pa + offsetof(struct NvmeDma, admin_cq);
     regs->cc = NVME_CC_SQ_64 | NVME_CC_CQ_16 | NVME_CC_ENABLE;
     rc = nvme_wait_ready(regs, true, disk.ready_ticks);
     if (!rc) {
-        regs->intmc = 1; /* Legacy INTx uses vector zero for both queues. */
+        regs->intmc = 1; /* Обе пары используют вектор 0 для INTx. */
         rc = read_geometry();
     }
     if (!rc) rc = create_io_queues();
@@ -274,15 +319,23 @@ nvme_start(volatile struct NvmeRegisters *regs, uint8_t irq, uint32_t nsid,
     device.write = nvme_write;
     device.flush = nvme_flush;
     disk.online = true;
-    *out = &device;
+    *out = &device; /* Через nvme_attach() этот адрес попадает в storage_device. */
     return 0;
 }
 
+/* Возвращает число обработанных завершений команд с момента запуска. */
 uint32_t
 nvme_irq_count(void) {
     return disk.interrupts;
 }
 
+/* Возвращает размер кольца ввода-вывода в записях. */
+uint32_t
+nvme_io_depth(void) {
+    return disk.io.depth;
+}
+
+/* Выводит состояние контроллера, регистры и текущие позиции в очередях. */
 void
 nvme_dump(void) {
     if (!disk.regs) {
@@ -292,6 +345,7 @@ nvme_dump(void) {
     cprintf("NVMe %s nsid=%u irq=%u interrupts=%u sectors=%lu sector_size=%u\n",
             disk.online ? "online" : "offline", disk.nsid, disk.irq,
             disk.interrupts, device.sector_count, device.sector_size);
+    cprintf("  queue depth: admin=%u io=%u\n", disk.admin.depth, disk.io.depth);
     cprintf("  BAR=%p CAP=%016lx CC=%08x CSTS=%08x INTMS=%08x\n",
             (void *)disk.regs, disk.regs->cap, disk.regs->cc, disk.regs->csts, disk.regs->intms);
     cprintf("  admin SQ/CQ=%u/%u io SQ/CQ=%u/%u phase=%u last SQID=%u CID=%u status=%04x\n",

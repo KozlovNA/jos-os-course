@@ -3,9 +3,9 @@
 
 #include <inc/types.h>
 
-/* Synchronous access in logical sectors. The caller owns the buffer
- * (count * sector_size bytes). Zero means success, negative -E_* means
- * failure. A failed multi-sector write may have written a prefix. */
+/* Синхронный доступ к логическим секторам. Буфер выделяет вызывающий код
+ * под count * sector_size байт. Успех возвращает 0, ошибка - отрицательный код.
+ * Если запись оборвалась, часть секторов уже могла попасть на диск. */
 struct BlockDevice {
     uint64_t sector_count;
     uint32_t sector_size;
@@ -14,7 +14,7 @@ struct BlockDevice {
     int (*flush)(void);
 };
 
-/* NULL when no data disk was attached. Never the boot volume. */
+/* Указатель на диск данных. При его отсутствии остаётся NULL. */
 extern const struct BlockDevice *storage_device;
 void storage_init(void);
 

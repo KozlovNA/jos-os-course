@@ -99,21 +99,25 @@ pic_send_eoi(uint8_t irq) {
     outb(IO_PIC1_CMND, PIC_EOI);
 }
 
-/* Lab 6 runs on one CPU. At boot and in the monitor there may be no
- * curenv to receive a scheduler tick. Admit just the requested IRQ in
- * that case, then restore the exact mask and IF that the caller had. */
+/* OSDev, 8259 PIC. Связь двух контроллеров через IRQ 2, маски и подтверждение EOI.
+ * https://wiki.osdev.org/8259_PIC */
+/* Ждёт флаг от обработчика IRQ до истечения таймаута и восстанавливает маску PIC и IF.
+ * Во время загрузки планировщик ещё не готов принять прерывание таймера. */
 bool
 pic_wait_irq(uint8_t irq, volatile bool *done, uint64_t timeout_ticks) {
     assert(irq < MAX_IRQS);
     bool enable = !(read_rflags() & FL_IF);
     if (enable) {
         uint16_t allowed = (uint16_t)(1U << irq);
+        /* IRQ 8-15 идут со второго PIC через вход IRQ 2 первого PIC. */
         if (irq >= 8) allowed |= 1U << IRQ_SLAVE;
+        /* В маске PIC единица запрещает линию, поэтому инвертируем набор разрешённых. */
         set_irq_mask((uint16_t)~allowed);
         asm volatile("sti" ::: "memory");
     }
 
     uint64_t start = read_tsc();
+    /* CPU крутится в цикле с pause. Обработчик IRQ может изменить *done между проверками. */
     while (!*done && read_tsc() - start < timeout_ticks)
         asm volatile("pause" ::: "memory");
 

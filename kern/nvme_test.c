@@ -5,12 +5,11 @@
 #include <inc/x86.h>
 #include <kern/nvme.h>
 
-/* Only linked by the QEMU test targets. The host checks the entire image
- * independently, including the sectors immediately outside both writes. */
 #define TEST_BYTES (16U * 1024 * 1024)
 #define TEST_COUNT 11
 #define TEST_LBA   17
 
+/* Проверяет чтение, запись и обработку IRQ на временном диске QEMU. */
 void
 nvme_test(void) {
     const struct BlockDevice *dev = storage_device;
@@ -39,9 +38,9 @@ nvme_test(void) {
     assert(dev->write(1, SIZE_MAX, input) == -E_INVAL);
     assert(nvme_irq_count() == before);
 
-    /* Multi-command transfer, deliberately unaligned at both ends. */
     for (size_t i = 0; i < length; i++)
         input[i + 1] = (uint8_t)(i * 37 + i / size);
+    /* Смещение на байт проверяет работу с невыровненным буфером. */
     assert(dev->write(TEST_LBA, TEST_COUNT, input + 1) == 0);
     assert(dev->flush() == 0);
     assert(dev->read(TEST_LBA, TEST_COUNT, output + 1) == 0);
@@ -49,15 +48,15 @@ nvme_test(void) {
     size_t chunks = CEILDIV(length, 4096);
     assert(nvme_irq_count() == before + 2 * chunks + 1);
 
-    /* Cross at least two CQ wraps, including a return to phase one. */
-    for (unsigned i = 0; i < 17; i++) {
+    /* Два полных оборота возвращают бит фазы к исходному значению. */
+    for (unsigned i = 0; i < 2 * nvme_io_depth() + 1; i++) {
         unsigned offset = i % TEST_COUNT;
         assert(dev->read(TEST_LBA + offset, 1, output) == 0);
         assert(!memcmp(input + 1 + offset * size, output, size));
     }
     assert(!(read_rflags() & FL_IF));
 
-    /* Also exercise the normal IF=1 path before scheduling starts. */
+    /* Проверяем, что при изначально разрешённых IRQ драйвер сохраняет флаг IF. */
     asm volatile("sti" ::: "memory");
     memset(input, 0x5a, size);
     assert(dev->write(last, 1, input) == 0);
